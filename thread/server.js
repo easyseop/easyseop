@@ -31,7 +31,7 @@ function readBody(req) {
 const server = http.createServer((req, res) => {
   serve(req, res).catch((e) => {
     console.error(e);
-    if (!res.headersSent) res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' });
+    if (!res.headersSent) res.writeHead(400, { 'x-thread': '1', 'content-type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify({ error: '요청을 처리하지 못했습니다.' }));
   });
 });
@@ -42,7 +42,7 @@ async function serve(req, res) {
   if (url.pathname.startsWith('/api/')) {
     let body = null;
     try { body = await readBody(req); } catch {
-      res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' });
+      res.writeHead(400, { 'x-thread': '1', 'content-type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ error: '요청 형식이 올바르지 않습니다.' }));
     }
     // Node는 요청을 하나씩 처리하므로 handle() 한 번이 곧 하나의 저장 단위다.
@@ -59,7 +59,7 @@ async function serve(req, res) {
     if (req.method !== 'GET') persist();
     // 시연용: 저장은 끝냈지만 응답이 끊긴 상황을 만든다.
     if (req.method !== 'GET' && req.headers['x-demo-drop-response'] === '1') return req.socket.destroy();
-    res.writeHead(out.status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+    res.writeHead(out.status, { 'x-thread': '1', 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
     return res.end(JSON.stringify(out.body));
   }
   let file = url.pathname === '/' ? '/index.html' : url.pathname;

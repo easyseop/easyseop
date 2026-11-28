@@ -703,7 +703,7 @@
       task.handoff_from = uid; task.handed_at = now; task.handoff_kind = 'reopen'; task.state_at = now;
     }
     let returned = false;
-    if (!ho && !reopened && kind === 'func' && task.assignee_id && task.assignee_id !== uid && task.status !== 'done') {
+    if (!ho && !reopened && kind === 'func' && task.assignee_id && task.assignee_id !== uid && task.status !== 'done' && !(task.decision && !task.decision.chosen)) {
       returned = true;
       task.next_owner_id = task.assignee_id; task.handoff_from = uid; task.handed_at = now; task.handoff_kind = 'result';
       task.next_action = outcome === 'pass' ? `${stage.label} 통과를 확인하고 업무를 완료 처리한다` : `${stage.label}에서 지적된 내용을 보완하고 다시 요청한다`;
@@ -909,6 +909,7 @@
     if (m === 'GET' && p[0] === 'saves' && p.length === 2) {
       if (!has(state.idem, uid + ':' + p[1])) return ok({ applied: false });
       const prev = JSON.parse(state.idem[uid + ':' + p[1]]);
+      if (prev.cancelled) return ok({ applied: false, cancelled: true });
       const t = prev.task_id && has(state.tasks, prev.task_id) ? state.tasks[prev.task_id] : null;
       const rid = prev.saved && prev.saved.record_id;
       const rec = t && rid && canSee(state, t, uid) ? taskDetail(state, t, uid).records.find((r) => r.id === rid) : null;
@@ -943,22 +944,34 @@
       else if (m === 'POST' && p.length === 3 && p[2] === 'decision-request') res = requestDecision(state, uid, task, req.body, now);
       if (res) {
         if (res.status === 200 && res.body.saved) {
-          const lost = stagesOf(state, task).filter((x) => x.state === 'redo' && counted.includes(x.key)).map((x) => x.label);
+          const stNow = stagesOf(state, task);
+          const lost = stNow.filter((x) => x.state === 'redo' && counted.includes(x.key)).map((x) => x.label);
+          // 방금 남긴 결과가 남기자마자 효력이 없는 경우(결과를 남기면서 그 업무를 자신이 맡음)도 같은 방식으로 알린다.
+          const mine = res.body.saved.record_id ? taskDetail(state, task, uid).records.find((r) => r.id === res.body.saved.record_id) : null;
+          if (mine && mine.void && mine.is_stage) { const lab = (stNow.find((x) => x.key === mine.kind) || {}).label; if (lab && !lost.includes(lab)) lost.push(lab); }
+          let touched = false;
           if (lost.length) {
             res.body.saved.voided = lost;
             res.body.saved.summary = (res.body.saved.summary || '') + ` ${lost.join(', ')} 결과는 효력을 잃으며, 재검증이 필요합니다.`;
             if (res.body.saved.changes) res.body.saved.changes.push({ field: 'voided', label: lost.join(', '), from: '', to: '효력 없음 · 재검증 필요' });
-            // 통과를 근거로 써 둔 다음 조치는 그 통과가 효력을 잃으면 함께 바꾼다.
-            if (/통과를 확인하고 업무를 완료 처리한다$/.test(task.next_action) && task.status !== 'done') {
-              const na = `${lost[0]}${eulCore(lost[0])} 다시 요청한다`;
+            logChange(state, task, `${lost.join(', ')} 재검증 필요`, uid, now);
+            touched = true;
+          }
+          // 통과를 근거로 써 둔 다음 조치는, 그 통과가 더는 완료의 근거가 아니게 되면(효력 상실, 완료 조건 변경, 다른 단계 실패) 실제 할 일로 바꾼다.
+          if (task.status !== 'done' && /통과를 확인하고 업무를 완료 처리한다$/.test(task.next_action)) {
+            const f = stNow.find((x) => x.key === 'func'), bad = stNow.find((x) => x.state === 'fail');
+            const na = !f ? null : f.state === 'redo' ? `${f.label}${eulCore(f.label)} 다시 요청한다`
+              : f.state === 'none' ? `현행 기준으로 ${f.label}${eulCore(f.label)} 요청한다`
+              : bad ? `${bad.label}에서 지적된 내용을 보완하고 다시 요청한다` : null;
+            if (na) {
               if (res.body.saved.changes) res.body.saved.changes.push({ field: 'next_action', label: '다음 조치', from: task.next_action, to: na });
-              res.body.saved.summary += ` 다음 조치는 ‘${na}’로 변경되었습니다.`;
+              res.body.saved.summary = (res.body.saved.summary || '') + ` 다음 조치는 ‘${na}’로 변경되었습니다.`;
               task.next_action = na;
               if (task.handoff_kind === 'result') { task.handoff_kind = 'void'; task.handoff_from = uid; task.handed_at = now; }
+              touched = true;
             }
-            logChange(state, task, `${lost.join(', ')} 재검증 필요`, uid, now);
-            res.body.task = taskDetail(state, task, uid);
           }
+          if (touched) res.body.task = taskDetail(state, task, uid);
         }
         return res;
       }
@@ -978,6 +991,13 @@
       return ok({ ok: true });
     }
     if (req.method === 'GET') return route(state, req, uid, now);
+    // 응답을 받지 못한 저장의 반영 여부를 묻고, 반영되지 않았으면 그 요청 키를 못 쓰게 막는다. 늦게 도착한 같은 요청이 뒤늦게 저장되지 않게 한다.
+    const mc = req.method === 'POST' && path.match(/^saves\/([^/]+)\/cancel$/);
+    if (mc) {
+      const k = uid + ':' + mc[1];
+      if (!has(state.idem, k)) state.idem[k] = JSON.stringify({ cancelled: true });
+      return route(state, Object.assign({}, req, { method: 'GET', path: 'saves/' + mc[1] }), uid, now);
+    }
     // 저장 요청은 요청 키가 있어야 하고, 같은 키로 다시 오면 처음 결과를 그대로 돌려준다.
     if (!req.idemKey) return err(400, '저장 요청 키가 없습니다.');
     if (String(req.idemKey).length > 200) return err(400, '저장 요청 키는 200자까지입니다.');
@@ -985,6 +1005,7 @@
     const print = crypto_free_hash(req.method + ' ' + path + ' ' + JSON.stringify(req.body == null ? null : req.body));
     if (has(state.idem, key)) {
       const prev = JSON.parse(state.idem[key]);
+      if (prev.cancelled) return err(409, '취소된 저장 요청입니다. 저장되지 않았습니다. 다시 저장해 주세요.');
       if (prev.print !== print) return err(422, '이 요청 키는 이미 다른 저장에 쓰였습니다. 새 요청 키로 다시 보내 주세요.');
       if (prev.task_id) { // 결과만 보관하고, 업무 내용은 지금 상태로 다시 읽는다
         const t = state.tasks[prev.task_id];

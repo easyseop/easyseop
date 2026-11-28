@@ -73,7 +73,7 @@ async function api(method, path, body, key) {
   let data = {};
   try { data = await res.json(); } catch { /* 본문 없음 */ }
   // 중간 서버가 대신 답한 5xx(본문에 Thread의 오류 문장이 없음)는 응답을 받지 못한 것으로 다룬다. 반영 여부를 모른다.
-  if (res.status >= 500 && !data.error) { const e = new Error('network'); e.network = true; throw e; }
+  if (res.status >= 500 && !res.headers.get('x-thread')) { const e = new Error('network'); e.network = true; throw e; }
   if (!res.ok) { const e = new Error(data.error || `요청 실패(${res.status})`); e.status = res.status; e.body = data; throw e; }
   return data;
 }
@@ -127,6 +127,7 @@ function readSession(file) {
   for (const line of raw.split('\n')) {
     if (!line.trim()) continue;
     let o; try { o = JSON.parse(line); } catch { continue; }
+    if (!o || typeof o !== 'object') continue;
     s.lines++;
     if (o.type === 'ai-title' && o.aiTitle) s.title = String(o.aiTitle);
     if (o.isSidechain || !o.message) continue;
@@ -244,7 +245,7 @@ const CMD = {
     t.done_criteria.forEach((c) => console.log(`  - ${c}`));
     if (t.rationale.length) { console.log('판단 근거:'); t.rationale.forEach((r) => console.log(`  - ${r.text}`)); }
     console.log('검증 단계:');
-    t.stages.forEach((s) => console.log(`  - ${s.label}: ${s.text}${s.previous ? ` (${s.previous.void_reason ? '종전 결과는 효력 없음' : `종전 기준 ${s.previous.version}차에서는 ${s.previous.text}`})` : ''}`));
+    t.stages.forEach((s) => console.log(`  - ${s.label}: ${s.text}${s.previous ? ` (${s.previous.void_reason ? '직전 결과는 효력 없음' : `종전 기준 ${s.previous.version}차에서는 ${s.previous.text}`})` : ''}`));
     if (t.decision && !t.decision.chosen) console.log(`결정 대기: ${t.decision.question} — 결정권자 ${who(t.decision.owner)}`);
     if (t.materials.length) { console.log('자료:'); t.materials.forEach((m) => console.log(`  - [${m.kind}] ${m.title}: ${m.summary}`)); }
     console.log(`지정할 수 있는 사람: ${t.members.map((u) => `${u.name}(${u.team})`).join(', ')}`);
@@ -312,7 +313,7 @@ const CMD = {
   async 'request-review'({ pos, opt }) {
     const t = await resolveTask(pos[0]);
     const label = (t.stages.find((s) => s.key === 'func') || {}).label || '제3자 검수';
-    const out = await write('POST', `tasks/${t.id}/records`, { kind: 'note', body: pos[1] || `${label}을 요청한다.`, rev: t.rev, handoff: { next_owner_id: await resolveUser(opt.to, t.members.filter((u) => !t.did_work.includes(u.id)), `${label} 담당자`), next_action: opt.do || (t.track === 'check' ? '결과를 검수하고 검수 결과를 기록한다' : '결과를 검증하고 검증 결과를 기록한다'), purpose: 'review' } }, t);
+    const out = await write('POST', `tasks/${t.id}/records`, { kind: 'note', body: pos[1] || `${label}${/[검증]$/.test(label) && label.endsWith('증') ? '을' : '를'} 요청한다.`, rev: t.rev, handoff: { next_owner_id: await resolveUser(opt.to, t.members.filter((u) => !t.did_work.includes(u.id)), `${label} 담당자`), next_action: opt.do || (t.track === 'check' ? '결과를 검수하고 검수 결과를 기록한다' : '결과를 검증하고 검증 결과를 기록한다'), purpose: 'review' } }, t);
     if (out) console.log(`${out.saved.summary} ${t.title}`);
   },
   async handoff({ pos, opt }) {
@@ -346,8 +347,16 @@ const CMD = {
       console.log('\n이대로 저장하려면 같은 명령에 --confirm을 붙여 다시 실행해 주세요.');
       return;
     }
-    const out = await write('POST', 'tasks', task);
-    const t = out ? out.task : await resolveTask(task.title);
+    const MARK = '기존 Claude Code 세션에서 가져옴';
+    let out = null, t = null;
+    try { out = await write('POST', 'tasks', task); t = out ? out.task : await resolveTask(task.title); } catch (e) {
+      // 지난번 실행에서 업무는 등록됐고 메모만 남지 않았을 수 있다. 내가 등록한 같은 제목의 업무가 있으면 이어서 처리한다.
+      if (e.status !== 409 || e.network) throw e;
+      t = await resolveTask(task.title);
+      if (!t.assignee || t.assignee.id !== USER || t.requirement.id !== opt.req) throw e;
+      if (t.records.some((r) => r.body.startsWith(MARK))) { console.log(`이미 가져온 세션입니다. 다시 저장하지 않았습니다: ${t.title} (id ${t.id})`); return; }
+      console.log(`지난번 실행에서 업무는 등록되어 있었습니다: ${t.title} (id ${t.id}). 남기지 못한 메모를 이어서 저장합니다.`);
+    }
     if (out) console.log(`업무를 등록했습니다: ${t.title} (id ${t.id})`);
     if (await write('POST', `tasks/${t.id}/records`, { kind: 'note', body }, t)) console.log('세션 내용을 메모로 남겼습니다. 검증 단계는 채우지 않았습니다.');
   },

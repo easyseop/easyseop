@@ -526,3 +526,42 @@ test('결정을 요청해도 제3자 검증 단계는 요청됨으로 바뀌지 
   const f = r.body.task.stages.find((x) => x.key === 'func');
   assert.equal(f.requested_to, null); assert.equal(f.text, '미실시');
 });
+
+test('통과가 더는 완료의 근거가 아니게 되면 "완료 처리한다"는 다음 조치가 남지 않는다', () => {
+  const pass = (s) => { send(s, 'u_dev', 'POST', 'tasks/t6/records', { kind: 'impl', body: '구현', criteria_version: 1 }, 'a'); return send(s, 'u_jisu1', 'POST', 'tasks/t6/records', { kind: 'func', outcome: 'pass', body: '확인', evidence: 'x', criteria_version: 1 }, 'b'); };
+  let s = mk(); assert.match(pass(s).body.task.next_action, /완료 처리한다$/);
+  let r = send(s, 'u_dev', 'PATCH', 'tasks/t6', { rev: s.tasks.t6.rev, fields: { done_criteria: ['새 조건'] } }, 'c');
+  assert.equal(r.body.task.next_action, '현행 기준으로 제3자 기능 검증을 요청한다');
+  assert.ok(r.body.saved.changes.some((c) => c.field === 'next_action'));
+  s = mk(); pass(s);
+  r = send(s, 'u_new', 'POST', 'tasks/t6/records', { kind: 'field', outcome: 'fail', body: '안 됨', evidence: 'x', criteria_version: 1 }, 'c');
+  assert.doesNotMatch(r.body.task.next_action, /완료 처리한다$/);
+});
+
+test('결정 대기 중에 검증 결과가 와도 결정권자의 차례는 그대로다', () => {
+  const s = mk();
+  send(s, 'u_dev', 'POST', 'tasks/t6/records', { kind: 'impl', body: '구현', criteria_version: 1 }, 'a');
+  send(s, 'u_dev', 'POST', 'tasks/t6/decision-request', { rev: s.tasks.t6.rev, question: '어느 쪽?', reason: '미정', owner_id: 'u_me',
+    options: [{ label: 'A', effect: 'a', next_action: 'x', next_owner_id: 'u_dev' }, { label: 'B', effect: 'b', next_action: 'y', next_owner_id: 'u_dev' }] }, 'b');
+  const r = send(s, 'u_jisu1', 'POST', 'tasks/t6/records', { kind: 'func', outcome: 'pass', body: '확인', evidence: 'x', criteria_version: 1 }, 'c');
+  assert.equal(r.status, 200); assert.equal(r.body.task.next_owner.id, 'u_me'); assert.match(r.body.task.next_action, /^결정한다/);
+});
+
+test('결과를 남기면서 그 업무를 자신이 맡으면, 그 결과가 효력이 없다는 것을 바로 알린다', () => {
+  const s = mk();
+  send(s, 'u_dev', 'POST', 'tasks/t6/records', { kind: 'impl', body: '구현', criteria_version: 1 }, 'a');
+  const r = send(s, 'u_jisu1', 'POST', 'tasks/t6/records', { kind: 'func', outcome: 'pass', body: '확인', evidence: 'x', criteria_version: 1, rev: s.tasks.t6.rev, handoff: { next_owner_id: 'u_jisu1', next_action: '내가 한다', purpose: 'work' } }, 'b');
+  if (r.status === 200) { assert.ok(r.body.saved.voided && r.body.saved.voided.length); assert.match(r.body.saved.summary, /효력을 잃으며/); assert.ok(get(s, 'u_me', 'home').body.since.changes.some((c) => /재검증 필요/.test(c.text))); }
+  else assert.ok(r.status >= 400 && r.status < 500);
+});
+
+test('반영되지 않은 저장을 확인하면 그 요청 키는 막혀, 늦게 도착한 같은 요청이 저장되지 않는다', () => {
+  const s = mk(); const n = s.records.length;
+  const c = send(s, 'u_dev', 'POST', 'saves/late1/cancel', null, undefined);
+  assert.equal(c.body.applied, false);
+  const r = send(s, 'u_dev', 'POST', 'tasks/t6/records', { kind: 'note', body: '늦게 온 메모', criteria_version: 1 }, 'late1');
+  assert.equal(r.status, 409); assert.equal(s.records.length, n);
+  send(s, 'u_dev', 'POST', 'tasks/t6/records', { kind: 'note', body: '메모', criteria_version: 1 }, 'ok1');
+  assert.equal(send(s, 'u_dev', 'POST', 'saves/ok1/cancel', null, undefined).body.applied, true);
+  assert.equal(send(s, 'u_dev', 'POST', 'tasks/t6/records', { kind: 'note', body: '메모', criteria_version: 1 }, 'ok1').body.replayed, true);
+});

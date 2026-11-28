@@ -438,3 +438,6 @@ a.ul { text-decoration: underline; text-decoration-color: var(--edge); text-unde
 .btn .sub { opacity: 1; color: var(--ink-2); } .btn:hover .sub { color: inherit; }
 .fbtn.zero { border-style: dashed; }
 .note.err { color: var(--blocked); background: var(--blocked-bg); }
+
+.note.will ul { margin: 4px 0 0; padding-left: 18px; } .note.will li + li { margin-top: 2px; }
+label .hint { display: block; margin-top: 4px; font-size: 12px; color: var(--ink-3); font-weight: 400; }

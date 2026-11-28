@@ -36,6 +36,8 @@
     } catch { throw new NetError('network'); }
     let data = {};
     try { data = await res.json(); } catch { /* 본문 없음 */ }
+    // Thread 서버가 직접 한 답이 아니면(중간 서버의 5xx) 반영 여부를 알 수 없다. 실패로 단정하지 않는다.
+    if (res.status >= 500 && !res.headers.get('x-thread')) throw new NetError('gateway');
     if (!res.ok) throw new ApiError(res.status, data);
     return data;
   }
@@ -129,9 +131,10 @@
     S.pending = null; S.saving = true; lockForms(true);
     S.flash = { type: 'busy', title: '저장하는 중입니다' };
     paintFlash();
+    store.setS('thread.pending', pend.key); // 보내는 순간부터 기억한다. 저장 중에 새로 고쳐도 반영 여부를 물을 수 있다.
     try {
       const out = await api(pend.op.method, pend.op.path, pend.op.body, pend.key);
-      S.saving = false;
+      S.saving = false; store.setS('thread.pending', '');
       const ch = out.saved && out.saved.changes;
       const myRec = out.replayed && out.task && out.saved && out.saved.record_id ? out.task.records.find((r) => r.id === out.saved.record_id) : null;
       if (myRec && myRec.void) { // 끊겼던 저장은 반영됐지만 그 사이 효력을 잃었다
@@ -140,7 +143,7 @@
       }
       store.setS('thread.pending', '');
       if (out.replayed && out.changed_since) { // 끊겼던 저장은 반영됐지만 그 뒤 다른 변경이 있었다. 당시 결과를 지금 상태처럼 보여 주지 않는다.
-        S.flash = { type: 'err', title: '이전 저장은 반영되었지만, 그 뒤 업무가 다시 변경되었습니다', lines: [out.saved && out.saved.summary ? `당시 결과: ${out.saved.summary}` : null, '두 번 저장되지 않았습니다. 아래의 현재 상태를 확인해 주세요.'].filter(Boolean) };
+        S.flash = { type: 'err', title: '이전 저장은 반영되었지만, 그 뒤 업무가 다시 변경되었습니다', lines: [ch && ch.length ? `당시 결과: ${ch.map((c) => `${c.label} ${c.to}`).join(', ')}` : out.saved && out.saved.summary ? `당시 결과: ${out.saved.summary}` : null, '두 번 저장되지 않았습니다. 아래의 현재 상태를 확인해 주세요.'].filter(Boolean) };
         if (location.hash !== from) { lockForms(false); paintFlash(); return; }
         S.ui = {}; await render(); window.scrollTo(0, 0); return;
       }
@@ -158,6 +161,7 @@
     } catch (e) {
       S.saving = false;
       if (e instanceof NetError) { S.pending = pend; store.setS('thread.pending', pend.key); S.flash = PENDING; paintFlash(); return; } // 입력 칸은 잠근 채로 둔다.
+      store.setS('thread.pending', '');
       const latest = e.status === 409 && e.body.task;
       if (latest && S.ui.mode && S.ui.base) {
         // 그 사이 다른 사람이 바꿨다. 내가 손대지 않은 항목은 최신 값을 따르고, 내가 고친 항목만 다시 비교한다.
@@ -180,7 +184,7 @@
   // 응답을 못 받은 저장이 실제로 반영됐는지 서버에 묻는다.
   async function resolvePending() {
     try {
-      const r = await api('GET', 'saves/' + S.pending.key);
+      const r = await api('POST', 'saves/' + S.pending.key + '/cancel');
       S.pending = null; store.setS('thread.pending', '');
       S.flash = r.applied && r.voided ? { type: 'err', title: '이전 저장은 반영되었지만, 그 뒤 효력을 잃었습니다', lines: ['그 사이 구현이 다시 보고되었거나 담당자가 바뀌었습니다. 아래의 현재 상태를 확인하고 다시 검증해 주세요.'] }
         : r.applied && r.changed_since ? { type: 'err', title: '이전 저장은 반영되었지만, 그 뒤 업무가 다시 변경되었습니다', lines: [r.summary ? `당시 결과: ${r.summary}` : null, '현재 상태를 확인해 주세요.'].filter(Boolean) }
@@ -216,7 +220,7 @@
     return `<li><a class="item ${decide ? 'decide' : ''}" href="#task-${t.id}${decide ? '-decide' : ''}">
       <span class="item-top">${decide ? '' : chip(t.status)}<span class="crumb">${esc(t.project.name)}</span><span class="item-by">${by}</span></span>
       <b class="item-title">${esc(decide ? t.question : t.title)}</b>${decide ? '' : reason}
-      ${t.failing.length || (t.redo || []).length ? `<span class="item-line reason"><small>검증</small>${esc(t.failing.concat(t.redo || []).join(', '))}</span>` : ''}
+      ${t.failing.length || (t.redo || []).length ? `<span class="item-line reason"><small>${t.track === 'check' ? '검수' : '검증'}</small>${esc(t.failing.concat(t.redo || []).join(', '))}</span>` : ''}
       ${decide ? `<span class="item-go">선택지 ${t.option_count}개 · 결정 →</span>` : `<span class="item-line one"><small>다음 조치</small><span class="clip" title="${esc(t.next_action)}"><b>${esc(t.next_action)}</b></span></span>`}</a></li>`;
   }
   function viewHome(h) {
@@ -311,7 +315,7 @@
       <form id="edit-form" class="form">
         <label class="wide">제목 <small>(필수)</small><input id="f-title" name="title" value="${esc(d.title)}" maxlength="200" required></label>
         <label>상태<select id="f-status" name="status">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${d.status === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
-        <label>다음 조치 담당자 <small>(바꾸면 업무 담당자도 함께 바뀜)</small><select id="f-owner" name="next_owner_id"><option value="">정해지지 않음</option>${t.members.map((u) => `<option value="${u.id}" ${d.next_owner_id === u.id ? 'selected' : ''}>${esc(u.name)} · ${esc(u.team)}</option>`).join('')}</select></label>
+        <label>다음 조치 담당자 <small>(변경 시 업무 담당자도 함께 변경)</small><select id="f-owner" name="next_owner_id"><option value="">정해지지 않음</option>${t.members.map((u) => `<option value="${u.id}" ${d.next_owner_id === u.id ? 'selected' : ''}>${esc(u.name)} · ${esc(u.team)}</option>`).join('')}</select></label>
         <label class="wide" id="f-reason-wrap" ${['blocked', 'hold'].includes(d.status) ? '' : 'hidden'}><span id="f-reason-l">${d.status === 'hold' ? '보류 사유' : '막힘 사유'}</span> <small>(필수)</small><input id="f-reason" name="blocked_reason" value="${esc(d.blocked_reason)}"><span class="field-err" id="f-reason-err" hidden>사유를 입력해 주세요.</span></label>
         <label class="wide">다음 조치<textarea id="f-next" name="next_action" rows="2">${esc(d.next_action)}</textarea></label>
         <label class="wide">진행 상황<textarea id="f-state" name="current_state" rows="2">${esc(d.current_state)}</textarea></label>
@@ -339,7 +343,7 @@
     const fst = t.stages.find((x) => x.key === 'func');
     if (rows.some((r) => r.k === 'next_owner_id') && fst && fst.current && ['pass', 'fail'].includes(fst.state) && fst.current.by.id === d.next_owner_id && d.status !== 'done') notes.push(`${name(d.next_owner_id)} 님이 남긴 ${fst.label} 결과는 효력을 잃으며, 재검증이 필요합니다.`);
     const toDone = rows.some((r) => r.k === 'status') && d.status === 'done';
-    const noPass = toDone && fst && fst.state !== 'pass';
+    const noPass = toDone && fst && (fst.state !== 'pass' || t.failing.length > 0 || t.decision_open);
     if (toDone && fst && !noPass) notes.push(`현행 기준 ${fst.label} ‘${fst.text}’ 결과(${fst.current.by.name})를 근거로 완료 처리됩니다.`);
     const sysNext = /통과를 확인하고 업무를 완료 처리한다$/.test(d.next_action || '');
     if (sysNext && notes.some((n) => n.includes('효력을 잃으며'))) notes.push(`다음 조치는 ‘${fst.label}${eul(fst.label)} 다시 요청한다’로 변경됩니다.`);
@@ -347,7 +351,7 @@
       ${rows.length ? `<div class="scroll-x"><table class="diff"><thead><tr><th>항목</th><th>지금</th><th>저장 후</th></tr></thead><tbody>
         ${rows.map((r) => `<tr><th>${esc(r.label)}</th><td class="from">${esc(r.from)}</td><td class="to">${esc(r.to)}</td></tr>`).join('')}</tbody></table></div>
         ${notes.map((n) => `<p class="note">${esc(n)}</p>`).join('')}` : '<p class="muted">바뀐 항목이 없습니다.</p>'}
-      ${noPass ? `<p class="note err" role="alert">현행 기준 ${esc(fst.label)}${iga(fst.label)} ‘${esc(fst.text)}’ 상태여서 완료 처리할 수 없습니다.</p>` : ''}
+      ${noPass ? `<p class="note err" role="alert">현행 기준 ${fst.state !== 'pass' ? `${esc(fst.label)}${iga(fst.label)} ‘${esc(fst.text)}’ 상태여서` : t.decision_open ? '결정 대기 중이어서' : `${esc(t.failing.join(', '))} 상태여서`} 완료 처리할 수 없습니다.</p>` : ''}
       <div class="form-act"><button class="btn primary" data-act="edit-save" ${rows.length && !noPass ? '' : 'disabled'}>저장</button><button class="btn ghost" data-act="edit-back">수정 계속</button></div></section>`;
   }
   function decisionPanel(t) {
@@ -383,7 +387,8 @@
     const reviewer = !built && !t.decision_open && t.next_owner && t.next_owner.id === S.viewer && kinds.some((x) => x[0] === 'func');
     if (reviewer && !S.ui.kind) { S.ui.kind = 'func'; S.ui.after = 'keep'; }
     const fs0 = t.stages.find((x) => x.key === 'func');
-    if (!S.ui.kind && built && t.track === 'build' && t.status !== 'done' && fs0 && ['fail', 'redo'].includes(fs0.state) && !fs0.requested_to) { S.ui.kind = 'impl'; S.ui.after = 'review'; }
+    if (!S.ui.kind && built && t.track === 'build' && t.status !== 'done' && fs0 && fs0.state === 'fail' && !fs0.requested_to) { S.ui.kind = 'impl'; S.ui.after = 'review'; }
+    if (!S.ui.kind && !S.ui.after && t.status !== 'done' && t.next_owner && t.next_owner.id === S.viewer && fs0 && fs0.state === 'redo' && !fs0.requested_to) { S.ui.kind = 'note'; S.ui.after = 'review'; }
     const k = kinds.some((x) => x[0] === S.ui.kind) ? S.ui.kind : 'note', oc = S.ui.outcome || 'pass', canPass = t.status !== 'done';
     let after = canPass ? S.ui.after || 'keep' : 'keep';
     const stage = t.stages.find((x) => x.key === k), needs = stage && k !== 'impl';
@@ -408,7 +413,7 @@
     if (after === 'work') will.push(`업무 담당자와 다음 조치 담당자가 모두 그 사람으로 바뀝니다.${t.status === 'todo' ? ' 상태는 진행 중으로 바뀝니다.' : ''}`);
     if (after === 'review') will.push(`업무 담당자는 그대로이고, 요청받은 사람이 다음 조치 담당자가 됩니다.${t.status === 'todo' ? ' 상태는 진행 중으로 바뀝니다.' : ''}`);
     return `<form id="rec-form" class="form rec-form">
-      <label ${kinds.length > 1 ? '' : 'hidden'}>종류<select id="r-kind" name="kind" data-act="rec-kind">${kinds.map(([v, l]) => `<option value="${v}" ${k === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+      <label ${kinds.length > 1 ? '' : 'hidden'}>종류<select id="r-kind" name="kind" data-act="rec-kind">${kinds.map(([v, l]) => `<option value="${v}" ${k === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>${k === 'impl' ? '<small class="hint">수정 없이 검증만 다시 요청할 때는 종류를 ‘메모’로 선택해 주세요.</small>' : ''}</label>
       <fieldset ${needs ? '' : 'hidden'}><legend>결과</legend>
         <label class="radio"><input type="radio" name="outcome" id="r-pass" value="pass" ${oc === 'pass' ? 'checked' : ''} data-act="rec-outcome">${outWord(t, k, 'pass')}</label>
         <label class="radio"><input type="radio" name="outcome" id="r-fail" value="fail" ${oc === 'fail' ? 'checked' : ''} data-act="rec-outcome">${outWord(t, k, 'fail')}</label></fieldset>
@@ -425,7 +430,7 @@
       ${after === 'review' && !others.some((u) => !t.did_work.includes(u.id)) ? '' : ''}
       ${after === 'keep' ? '' : `<label>${after === 'review' ? (t.track === 'check' ? '검수 요청 대상' : '검증 요청 대상') : '인계 대상'} <small>(필수)</small><select id="r-to" name="to" required data-act="rec-to"><option value="">선택해 주세요</option>${others.filter((u) => after !== 'review' || !t.did_work.includes(u.id)).map((u) => `<option value="${u.id}" ${S.ui.to === u.id ? 'selected' : ''}>${esc(u.name)} · ${esc(u.team)}</option>`).join('')}</select></label>
         <label>${after === 'review' ? '요청 내용' : '인계 후 조치'} <small>(필수)</small><input id="r-act" name="act" maxlength="500" required value="${esc(S.ui.act != null ? S.ui.act : after === 'review' ? (t.track === 'check' ? '결과를 검수하고 검수 결과를 기록한다' : '결과를 검증하고 검증 결과를 기록한다') : '')}"></label>`}
-      ${will.length ? `<p class="note wide ${lose.length ? 'warn' : ''}"><b>저장 시</b> ${esc(will.join(' '))}</p>` : ''}
+      ${will.length ? `<div class="note wide will ${lose.length ? 'warn' : ''}"><b>저장 시</b><ul>${will.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>` : ''}
       <div class="form-act wide"><button class="btn primary" type="submit">기록 저장</button><button class="btn ghost" type="button" data-act="rec-close">작성 취소</button></div></form>`;
   }
   function viewTask(t, part) {
@@ -475,7 +480,7 @@
             ${s.requested_to ? `<p class="sg-by">${nm(s.requested_to)} 님에게 ${s.state === 'none' ? '' : '다시 '}요청됨</p>` : ''}
             ${s.current && s.state === 'fail' ? `<p class="sg-why">${esc(s.current.summary)}</p>` : ''}
             ${s.current ? `<p class="sg-ev">${proof(s.current)} <button class="link" data-act="goto" data-v="rec-${s.current.record_id}">기록 보기</button></p>` : ''}
-            ${s.previous ? `<p class="sg-prev">${s.previous.void_reason ? `<b>종전 ‘${esc(s.previous.text)}’ 결과는 효력 없음</b>` : `종전 기준(${s.previous.version}차)에서는 ${esc(s.previous.text)}`} <button class="link" data-act="goto" data-v="rec-${s.previous.record_id}">기록 보기</button></p>` : ''}</li>`).join('')}${S.ui.stageCut < t.stages.length ? `<li class="sg sg-none rest" value="${S.ui.stageCut + 1}"><div class="sg-top"><b>${t.stages.slice(S.ui.stageCut).map((s) => esc(s.label)).join(' · ')}</b>${stageChip(t.stages[t.stages.length - 1])}</div></li>` : ''}</ol>
+            ${s.previous ? `<p class="sg-prev">${s.previous.void_reason ? `<b>직전 ‘${esc(s.previous.text)}’ 결과는 효력 없음</b>` : `종전 기준(${s.previous.version}차)에서는 ${esc(s.previous.text)}`} <button class="link" data-act="goto" data-v="rec-${s.previous.record_id}">기록 보기</button></p>` : ''}</li>`).join('')}${S.ui.stageCut < t.stages.length ? `<li class="sg sg-none rest" value="${S.ui.stageCut + 1}"><div class="sg-top"><b>${t.stages.slice(S.ui.stageCut).map((s) => esc(s.label)).join(' · ')}</b>${stageChip(t.stages[t.stages.length - 1])}</div></li>` : ''}</ol>
         </section>
       </div>
       <section class="panel" id="sec-records" aria-labelledby="rc-h"><header class="row"><h2 id="rc-h">기록 <span class="num">${t.records.length}</span></h2>
@@ -627,7 +632,7 @@
     const act = e.target.dataset.act;
     if ((S.pending || S.saving) && act) { paintFlash(); return; }
     if (act === 'pick') { S.ui.option = e.target.value; render().then(() => { const el = document.getElementById('opt-' + S.ui.option); if (el) el.focus({ preventScroll: true }); const w = document.getElementById('will'); if (w) w.scrollIntoView({ block: 'nearest' }); }); }
-    else if (act === 'rec-kind') { keepRec(); S.ui.kind = e.target.value; S.ui.after = e.target.value === 'impl' ? 'review' : 'keep'; S.ui.to = ''; S.ui.act = null; render().then(() => document.getElementById('r-kind').focus()); }
+    else if (act === 'rec-kind') { keepRec(); S.ui.kind = e.target.value; if (e.target.value === 'impl' && (!S.ui.after || S.ui.after === 'keep')) { S.ui.after = 'review'; S.ui.to = ''; S.ui.act = null; } else if (!['note', 'impl'].includes(e.target.value) && S.ui.after === 'review') { S.ui.after = 'keep'; S.ui.to = ''; S.ui.act = null; } render().then(() => document.getElementById('r-kind').focus()); }
     else if (act === 'rec-outcome') { keepRec(); S.ui.outcome = e.target.value; render(); }
     else if (act === 'drop') S.dropNext = e.target.checked;
     else if (e.target.id === 'f-status') { document.getElementById('f-reason-wrap').hidden = !['blocked', 'hold'].includes(e.target.value); document.getElementById('f-reason-l').textContent = e.target.value === 'hold' ? '보류 사유' : '막힘 사유'; }
