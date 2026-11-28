@@ -7,6 +7,13 @@ from sqlmodel import Field, Relationship, SQLModel
 
 from .crypto import EncryptedText, IntEncryptedText, LegacyEncryptedText
 
+# 모든 datetime 컬럼은 타임존 없는(naive, UTC 기준) DateTime 으로 명시.
+# sqlmodel 0.0.45+ 는 기본 datetime 매핑을 UTCDateTime(aware 강제)으로 바꿔서
+# datetime.utcnow() 쓰기를 ValueError 로 거부함 → 상세 페이지 등 500.
+# sa_type 을 명시하면 sqlmodel 버전과 무관하게 기존과 동일하게 동작.
+from sqlalchemy import DateTime as _SADateTime
+NaiveDT = _SADateTime(timezone=False)
+
 
 # ─── 긴 텍스트는 명시적으로 TEXT 컬럼 (MySQL의 VARCHAR-without-length 회피) ────
 def _text_col() -> Column:
@@ -92,7 +99,7 @@ class User(SQLModel, table=True):
     telegram_chat_id: str = Field(default="", max_length=64)
     # '끌올'(2주 방치 매물) 알림 수신 여부. 너무 많이 온다는 마담뚜는 끌 수 있음.
     dormant_reminder_enabled: bool = Field(default=True)
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(sa_type=NaiveDT, default_factory=datetime.utcnow)
 
     @property
     def display_name(self) -> str:
@@ -138,10 +145,10 @@ class Person(SQLModel, table=True):
         default=None,
         sa_column=Column(SAEnum(PersonStatus), nullable=True),
     )
-    created_at: datetime = Field(default_factory=datetime.utcnow)
-    updated_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(sa_type=NaiveDT, default_factory=datetime.utcnow)
+    updated_at: datetime = Field(sa_type=NaiveDT, default_factory=datetime.utcnow)
     # '2주째 방치' 리마인더 마지막 발송 시각. 없으면 한 번도 안 보냄.
-    last_dormant_reminded_at: Optional[datetime] = Field(default=None)
+    last_dormant_reminded_at: Optional[datetime] = Field(sa_type=NaiveDT, default=None)
     # 상세 페이지 조회수 — owner 본인 제외한 다른 마담뚜의 열람 횟수 (관심도 지표).
     view_count: int = Field(default=0, index=True)
 
@@ -193,7 +200,7 @@ class PersonNotified(SQLModel, table=True):
     등록자·수정자도 기록(알림은 안 가도 '이미 앎' 처리)."""
     person_id: int = Field(foreign_key="person.id", primary_key=True)
     user_id: int = Field(foreign_key="user.id", primary_key=True)
-    notified_at: datetime = Field(default_factory=datetime.utcnow)
+    notified_at: datetime = Field(sa_type=NaiveDT, default_factory=datetime.utcnow)
 
 
 class Encounter(SQLModel, table=True):
@@ -211,9 +218,9 @@ class Encounter(SQLModel, table=True):
     notes: str = Field(default="", sa_column=_enc_text_col())
     # 후속 리마인더: PENDING 7일+ 또는 CONTINUING 30일+ 이면 양쪽 owner 에게
     # 텔레그램 알림 ("결과 어떻게 됐어요?"). 보낸 시각 기록해서 중복 방지.
-    last_reminded_at: Optional[datetime] = Field(default=None)
-    created_at: datetime = Field(default_factory=datetime.utcnow)
-    updated_at: datetime = Field(default_factory=datetime.utcnow)
+    last_reminded_at: Optional[datetime] = Field(sa_type=NaiveDT, default=None)
+    created_at: datetime = Field(sa_type=NaiveDT, default_factory=datetime.utcnow)
+    updated_at: datetime = Field(sa_type=NaiveDT, default_factory=datetime.utcnow)
 
 
 class PersonRevision(SQLModel, table=True):
@@ -227,7 +234,7 @@ class PersonRevision(SQLModel, table=True):
     snapshot_json: str = Field(sa_column=_enc_text_col_required())
     changed_by_user_id: Optional[int] = Field(default=None, foreign_key="user.id")
     changed_by_email: str = Field(default="", max_length=255)
-    changed_at: datetime = Field(default_factory=datetime.utcnow)
+    changed_at: datetime = Field(sa_type=NaiveDT, default_factory=datetime.utcnow)
 
 
 class IntroRequestStatus(str, Enum):
@@ -284,9 +291,9 @@ class IntroductionRequest(SQLModel, table=True):
     # status==DECLINED 이고 비어있을 때만 입력 가능. 텔레그램으로 받은이에게 알림.
     final_note: str = Field(default="", sa_column=_enc_text_col())
     resolved_encounter_id: Optional[int] = Field(default=None, foreign_key="encounter.id")
-    last_reminded_at: Optional[datetime] = Field(default=None)  # 마지막 재알림 시각 (없으면 한 번도 안 보냄)
-    created_at: datetime = Field(default_factory=datetime.utcnow)
-    updated_at: datetime = Field(default_factory=datetime.utcnow)
+    last_reminded_at: Optional[datetime] = Field(sa_type=NaiveDT, default=None)  # 마지막 재알림 시각 (없으면 한 번도 안 보냄)
+    created_at: datetime = Field(sa_type=NaiveDT, default_factory=datetime.utcnow)
+    updated_at: datetime = Field(sa_type=NaiveDT, default_factory=datetime.utcnow)
 
 
 class BlacklistedPair(SQLModel, table=True):
@@ -298,7 +305,7 @@ class BlacklistedPair(SQLModel, table=True):
     reason: str = Field(default="", sa_column=_enc_text_col())
     created_by_user_id: Optional[int] = Field(default=None, foreign_key="user.id")
     created_by_display: str = Field(default="", max_length=128)
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(sa_type=NaiveDT, default_factory=datetime.utcnow)
 
 
 class Notice(SQLModel, table=True):
@@ -308,8 +315,8 @@ class Notice(SQLModel, table=True):
     slug: str = Field(unique=True, max_length=64, index=True)
     title: str = Field(max_length=200)
     body: str = Field(default="", sa_column=_legacy_enc_text_col())
-    created_at: datetime = Field(default_factory=datetime.utcnow)
-    broadcast_at: Optional[datetime] = Field(default=None)
+    created_at: datetime = Field(sa_type=NaiveDT, default_factory=datetime.utcnow)
+    broadcast_at: Optional[datetime] = Field(sa_type=NaiveDT, default=None)
 
 
 class PasswordResetToken(SQLModel, table=True):
@@ -318,9 +325,9 @@ class PasswordResetToken(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     user_id: int = Field(foreign_key="user.id", index=True)
     token_hash: str = Field(index=True, max_length=64)
-    created_at: datetime = Field(default_factory=datetime.utcnow)
-    expires_at: datetime
-    used_at: Optional[datetime] = Field(default=None)
+    created_at: datetime = Field(sa_type=NaiveDT, default_factory=datetime.utcnow)
+    expires_at: datetime = Field(sa_type=NaiveDT)
+    used_at: Optional[datetime] = Field(sa_type=NaiveDT, default=None)
 
 
 class ChatRoom(SQLModel, table=True):
@@ -334,12 +341,12 @@ class ChatRoom(SQLModel, table=True):
     user_a_id: int = Field(foreign_key="user.id", index=True)
     user_b_id: int = Field(foreign_key="user.id", index=True)
     topic: str = Field(default="", sa_column=_enc_text_col())  # 자유 주제 메모 (예: "M-011 × F-010 건")
-    created_at: datetime = Field(default_factory=datetime.utcnow)
-    last_message_at: datetime = Field(default_factory=datetime.utcnow, index=True)
-    expires_at: datetime  # last_message_at + TTL. 청소 루프 기준.
+    created_at: datetime = Field(sa_type=NaiveDT, default_factory=datetime.utcnow)
+    last_message_at: datetime = Field(sa_type=NaiveDT, default_factory=datetime.utcnow, index=True)
+    expires_at: datetime = Field(sa_type=NaiveDT)  # last_message_at + TTL. 청소 루프 기준.
     # 각 참여자가 방을 마지막으로 본 시각 → 읽음 여부 계산용.
-    last_read_a: Optional[datetime] = Field(default=None)
-    last_read_b: Optional[datetime] = Field(default=None)
+    last_read_a: Optional[datetime] = Field(sa_type=NaiveDT, default=None)
+    last_read_b: Optional[datetime] = Field(sa_type=NaiveDT, default=None)
     messages: list["ChatMessage"] = Relationship(
         back_populates="room",
         sa_relationship_kwargs={"cascade": "all, delete-orphan"},
@@ -384,7 +391,7 @@ class ChatMessage(SQLModel, table=True):
     room_id: int = Field(foreign_key="chatroom.id", index=True)
     sender_user_id: int = Field(foreign_key="user.id", index=True)
     body: str = Field(sa_column=_enc_text_col_required())
-    created_at: datetime = Field(default_factory=datetime.utcnow, index=True)
+    created_at: datetime = Field(sa_type=NaiveDT, default_factory=datetime.utcnow, index=True)
     room: Optional[ChatRoom] = Relationship(back_populates="messages")
 
 
@@ -405,7 +412,7 @@ class ActivityLog(SQLModel, table=True):
     target_type: str = Field(default="", max_length=32)
     target_id: Optional[int] = Field(default=None)
     summary: str = Field(default="", sa_column=_enc_text_col())
-    created_at: datetime = Field(default_factory=datetime.utcnow, index=True)
+    created_at: datetime = Field(sa_type=NaiveDT, default_factory=datetime.utcnow, index=True)
 
 
 class EncounterEvent(SQLModel, table=True):
@@ -421,4 +428,4 @@ class EncounterEvent(SQLModel, table=True):
     note: str = Field(default="", sa_column=_enc_text_col())
     changed_by_user_id: Optional[int] = Field(default=None, foreign_key="user.id")
     changed_by_email: str = Field(default="", max_length=255)
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(sa_type=NaiveDT, default_factory=datetime.utcnow)
