@@ -6,7 +6,10 @@ requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115",
     "uvicorn[standard]>=0.32",
-    "sqlmodel>=0.0.22",
+    # <0.0.45: 0.0.45 부터 타임존 없는 datetime 쓰기를 ValueError 로 거부.
+    # 앱 전체가 datetime.utcnow()(naive) 를 써서 매물 상세 등에서 500 발생.
+    # 전부 timezone-aware 로 바꾸기 전까지 상한 고정.
+    "sqlmodel>=0.0.22,<0.0.45",
     "jinja2>=3.1",
     "python-multipart>=0.0.12",
     "pillow>=10.4",

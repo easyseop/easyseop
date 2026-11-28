@@ -62,12 +62,21 @@ def revisions_for_person(session: Session, person_id: int) -> list[PersonRevisio
     ).all()
 
 
+def _load(snapshot_json: Optional[str]) -> dict[str, Any]:
+    """깨진/복호화 실패한 스냅샷이 있어도 상세 페이지가 500 나지 않게 빈 dict 로."""
+    try:
+        data = json.loads(snapshot_json or "")
+    except (ValueError, TypeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 def diff_against(snapshot_json: str, current: Person) -> list[tuple[str, Any, Any]]:
     """snapshot_json(=직전 값) 과 current(=그 이후 상태) 의 차이.
 
     반환: [(field_label, before, after), ...] - 변경이 있는 것만.
     """
-    before = json.loads(snapshot_json)
+    before = _load(snapshot_json)
     out: list[tuple[str, Any, Any]] = []
     for f in TRACKED_FIELDS:
         b = before.get(f)
@@ -79,8 +88,8 @@ def diff_against(snapshot_json: str, current: Person) -> list[tuple[str, Any, An
 
 def diff_between(older_json: str, newer_json: str) -> list[tuple[str, Any, Any]]:
     """두 revision 사이의 차이."""
-    older = json.loads(older_json)
-    newer = json.loads(newer_json)
+    older = _load(older_json)
+    newer = _load(newer_json)
     out: list[tuple[str, Any, Any]] = []
     for f in TRACKED_FIELDS:
         b = older.get(f)
