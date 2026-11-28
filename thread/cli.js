@@ -178,7 +178,7 @@ const CMD = {
       if (pos[1] === 'pass' && !r.ok) fail('시험이 모두 통과하지 않았는데 통과로 남길 수 없습니다. fail로 남겨 주세요.');
       Object.assign(proof, r.counts || {}); evidence = evidence || r.text;
     }
-    const out = await write('POST', `tasks/${t.id}/records`, { kind: 'func', outcome: pos[1], body: pos[2], evidence, proof, criteria_version: t.criteria_version });
+    const out = await write('POST', `tasks/${t.id}/records`, { kind: 'func', outcome: pos[1], body: pos[2], evidence, proof, criteria_version: t.criteria_version, seen_impl: t.latest_impl });
     if (out) console.log(`${out.saved.summary} ${t.title}`);
   },
   async 'request-review'({ pos, opt }) {

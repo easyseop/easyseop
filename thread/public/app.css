@@ -397,3 +397,13 @@ input:disabled, textarea:disabled, select:disabled { border-style: dashed; color
 .top { background: color-mix(in srgb, var(--bg) 97%, transparent); }
 .empty h1 { color: var(--ink); }
 .form label small { font-weight: 400; }
+
+/* 디자인 검토 4차 반영 */
+.chip.sg-redo { color: var(--hold); background: var(--hold-bg); } .sg.sg-redo { border-color: var(--hold); border-style: solid; }
+.tl-body, .tl-ev { max-width: 720px; }
+.home-grid.solo { grid-template-columns: minmax(0, 1fr); max-width: 760px; }
+.task-head h1 { font-size: clamp(24px, 2.2vw, 30px); }
+a.ul { text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: 4px; }
+.found { background: var(--mark-soft); border-radius: 4px; padding: 0 2px; }
+.av.ai { font-size: 10px; }
+.sg.sg-none { border-color: var(--edge); }

@@ -5,7 +5,16 @@ const core = require('../core.js');
 
 const mk = () => core.seed(Date.parse('2026-11-28T06:00:00Z'));
 const get = (s, u, path, query) => core.handle(s, { method: 'GET', path, userId: u, query });
-const send = (s, u, method, path, body, key) => core.handle(s, { method, path, userId: u, body, idemKey: key });
+const send = (s, u, method, path, body, key) => {
+  // 검증 기록은 화면이 그렇듯 '내가 본 최신 구현 보고'를 함께 보낸다.
+  const m = /^tasks\/([^/]+)\/records$/.exec(path);
+  if (m && body && typeof body === 'object' && ['func', 'field', 'deploy'].includes(body.kind) && !('seen_impl' in body) && s.tasks[m[1]]) {
+    const t = s.tasks[m[1]];
+    const r = s.records.filter((x) => x.task_id === t.id && x.kind === 'impl' && x.criteria_version === t.criteria_version).sort((a, b) => (a.at < b.at ? 1 : -1))[0];
+    body = Object.assign({ seen_impl: r ? r.id : null }, body);
+  }
+  return core.handle(s, { method, path, userId: u, body, idemKey: key });
+};
 
 test('같은 요청 키로 다시 보내면 기록은 한 건만 남는다', () => {
   const s = mk();
@@ -215,10 +224,10 @@ test('시험 건수는 숫자 두 개가 모두 있어야 하고, 배포도 실�
 
 test('바뀐 것 목록은 전부 보이고, 확인은 본 데까지만 처리된다', () => {
   const s = mk();
-  for (let i = 0; i < 17; i++) send(s, 'u_dev', 'POST', 'tasks/t6/records', { kind: 'note', body: '메모 ' + i }, 'n' + i);
+  for (let i = 0; i < 17; i++) send(s, 'u_dev', 'PATCH', 'tasks/t6', { rev: s.tasks.t6.rev, fields: { next_action: '조치 ' + i } }, 'n' + i);
   const h = get(s, 'u_me', 'home').body;
   assert.equal(h.since.changes.length, h.since.total);
-  send(s, 'u_dev', 'POST', 'tasks/t6/records', { kind: 'note', body: '그 뒤에 생긴 것' }, 'late');
+  send(s, 'u_dev', 'PATCH', 'tasks/t6', { rev: s.tasks.t6.rev, fields: { next_action: '그 뒤에 생긴 것' } }, 'late');
   s.changes[s.changes.length - 1].at = new Date(Date.parse(h.since.until) + 1000).toISOString();
   assert.equal(send(s, 'u_me', 'POST', 'home/seen', { until: h.since.until }, 'seen').body.since.total, 1);
 });
@@ -272,7 +281,7 @@ test('낡은 화면에서 내린 결정은 충돌한다', () => {
 
 test('바뀐 것이 100건을 넘어도 전부 나오고, 인계 문구에 소속이 붙는다', () => {
   const s = mk();
-  for (let i = 0; i < 103; i++) send(s, 'u_dev', 'POST', 'tasks/t6/records', { kind: 'note', body: 'm' + i }, 'n' + i);
+  for (let i = 0; i < 103; i++) send(s, 'u_dev', 'PATCH', 'tasks/t6', { rev: s.tasks.t6.rev, fields: { next_action: 'm' + i } }, 'n' + i);
   const h = get(s, 'u_me', 'home').body;
   assert.equal(h.since.changes.length, h.since.total);
   send(s, 'u_me', 'PATCH', 'tasks/t10', { rev: s.tasks.t10.rev, fields: { next_owner_id: 'u_jisu2' } }, 'x');
@@ -318,12 +327,12 @@ test('검증한 사람이 나중에 그 업무를 맡거나 구현을 보고하�
   const pass = { kind: 'func', outcome: 'pass', body: '확인', evidence: 'x', criteria_version: 1 };
   assert.equal(send(s, 'u_dev', 'POST', 'tasks/t010/records', pass, 'a').status, 200);
   send(s, 'u_dev', 'POST', 'tasks/t010/records', { kind: 'impl', body: '고침', criteria_version: 1 }, 'b');
-  assert.equal(get(s, 'u_me', 'tasks/t010').body.task.stages[1].state, 'none');
+  assert.equal(get(s, 'u_me', 'tasks/t010').body.task.stages[1].state, 'redo');
   assert.equal(send(s, 'u_me', 'PATCH', 'tasks/t010', { rev: s.tasks.t010.rev, fields: { status: 'done' } }, 'c').status, 422);
   // 다른 업무: 통과시킨 사람이 담당자가 되는 경우
   assert.equal(send(s, 'u_dev', 'POST', 'tasks/t020/records', pass, 'd').status, 200);
   send(s, 'u_me', 'PATCH', 'tasks/t020', { rev: s.tasks.t020.rev, fields: { next_owner_id: 'u_dev' } }, 'e');
-  assert.equal(get(s, 'u_me', 'tasks/t020').body.task.stages[1].state, 'none');
+  assert.equal(get(s, 'u_me', 'tasks/t020').body.task.stages[1].state, 'redo');
   assert.equal(send(s, 'u_me', 'PATCH', 'tasks/t020', { rev: s.tasks.t020.rev, fields: { status: 'done' } }, 'f').status, 422);
 });
 
@@ -345,4 +354,71 @@ test('검수자가 결과를 남기면 업무가 담당자에게 돌아간다', 
   assert.equal(r.body.task.next_owner.id, 'u_me');
   assert.ok(get(s, 'u_me', 'home').body.handoffs.some((t) => t.id === 't4'));
   assert.ok(!get(s, 'u_jisu1', 'home').body.handoffs.some((t) => t.id === 't4'));
+});
+
+test('단순 메모는 변경 목록에 올라가지 않고, 인계와 검증 결과만 올라간다', () => {
+  const s = mk();
+  const n0 = s.changes.length;
+  send(s, 'u_dev', 'POST', 'tasks/t6/records', { kind: 'note', body: '작업 사본을 다시 만들었다' }, 'a');
+  assert.equal(s.changes.length, n0);
+  send(s, 'u_dev', 'POST', 'tasks/t6/records', { kind: 'note', body: '끝', rev: s.tasks.t6.rev, handoff: { next_owner_id: 'u_new', next_action: '확인', purpose: 'review' } }, 'b');
+  assert.equal(s.changes.length, n0 + 1);
+  assert.ok(s.changes[s.changes.length - 1].text.startsWith('이하람(매장운영팀) 님에게'));
+});
+
+// ── AI 기록 도구가 쓰는 창구
+test('구성원이 요구사항 아래에 업무를 등록하고, 구성원이 아니면 요구사항이 없는 것처럼 보인다', () => {
+  const s = mk();
+  const body = { requirement_id: 'r31', title: '받은 업무 읽기 명령', goal: 'AI가 인계 내용을 읽는다', done_criteria: ['목록이 나온다'], next_action: '명령을 만든다' };
+  const r = send(s, 'ai_claude', 'POST', 'tasks', body, 'a');
+  assert.equal(r.status, 200);
+  assert.equal(r.body.task.assignee.id, 'ai_claude');
+  assert.equal(send(s, 'ai_claude', 'POST', 'tasks', body, 'b').status, 409);
+  assert.equal(send(s, 'u_new', 'POST', 'tasks', body, 'c').status, 404);
+  assert.equal(send(s, 'ai_claude', 'POST', 'tasks', Object.assign({}, body, { title: '' }), 'd').status, 422);
+  assert.ok(get(s, 'u_me', 'projects/p3').body.milestones[0].requirements[0].tasks.length === 1);
+});
+
+test('결정 요청은 업무를 막힘으로 바꾸고 결정권자의 판단 대기에 올린다', () => {
+  const s = mk();
+  const id = send(s, 'ai_claude', 'POST', 'tasks', { requirement_id: 'r33', title: '근거 자동 수집', goal: 'g', done_criteria: ['c'], next_action: 'n' }, 'a').body.saved.task_id;
+  const opt = (l, to) => ({ label: l, effect: '영향', next_action: '조치', next_owner_id: to });
+  const req = { rev: s.tasks[id].rev, question: '커밋되지 않은 변경이 있을 때 구현 완료 보고를 받을까요?', reason: '근거가 실제 변경과 달라질 수 있다', owner_id: 'u_me', options: [opt('거절한다', 'ai_claude'), opt('경고만 한다', 'ai_claude')], recommended: 0 };
+  assert.equal(send(s, 'ai_claude', 'POST', `tasks/${id}/decision-request`, Object.assign({}, req, { owner_id: 'ai_verifier' }), 'b').status, 422);
+  assert.equal(send(s, 'ai_claude', 'POST', `tasks/${id}/decision-request`, req, 'c').status, 200);
+  assert.equal(s.tasks[id].status, 'blocked');
+  assert.ok(get(s, 'u_me', 'home').body.decisions.some((t) => t.id === id));
+  assert.equal(send(s, 'ai_claude', 'POST', `tasks/${id}/decision-request`, Object.assign({}, req, { rev: s.tasks[id].rev }), 'd').status, 409);
+  const d = send(s, 'u_me', 'POST', `tasks/${id}/decision`, { option: 'a', rev: s.tasks[id].rev }, 'e');
+  assert.equal(d.body.task.status, 'todo');
+  assert.equal(d.body.task.next_owner.id, 'ai_claude');
+});
+
+// ── 6차 독립 검증에서 나온 반례
+test('완료된 업무에 구현이 다시 보고되면 완료가 풀린다', () => {
+  const s = mk();
+  const r = send(s, 'ai_claude', 'POST', 'tasks/t1/records', { kind: 'impl', body: '재구현', criteria_version: 1 }, 'a');
+  assert.equal(r.body.task.status, 'doing');
+  assert.equal(r.body.task.next_owner.id, 'ai_claude');
+  assert.equal(get(s, 'u_me', 'projects/p1').body.progress.done, 1);
+});
+
+test('검증자가 본 뒤 구현이 다시 보고됐으면 그 검증은 받지 않는다', () => {
+  const s = mk();
+  send(s, 'u_dev', 'POST', 'tasks/t6/records', { kind: 'impl', body: '1차', criteria_version: 1 }, 'a');
+  const seen = s.records[s.records.length - 1].id;
+  send(s, 'u_dev', 'POST', 'tasks/t6/records', { kind: 'impl', body: '2차', criteria_version: 1 }, 'b');
+  const stale = { kind: 'func', outcome: 'pass', body: '확인', evidence: 'x', criteria_version: 1, seen_impl: seen };
+  assert.equal(send(s, 'u_me', 'POST', 'tasks/t6/records', stale, 'c').status, 409);
+  assert.equal(send(s, 'u_me', 'POST', 'tasks/t6/records', Object.assign({}, stale, { seen_impl: s.records[s.records.length - 1].id }), 'd').status, 200);
+});
+
+test('같은 저장을 다시 보내면 결과는 그대로, 업무 내용은 지금 상태로 돌려준다', () => {
+  const s = mk();
+  send(s, 'u_me', 'POST', 'tasks/t4/records', { kind: 'note', body: 'x' }, 'k');
+  send(s, 'u_dev', 'PATCH', 'tasks/t4', { rev: s.tasks.t4.rev, fields: { title: '바뀐 제목' } }, 'other');
+  const again = send(s, 'u_me', 'POST', 'tasks/t4/records', { kind: 'note', body: 'x' }, 'k');
+  assert.equal(again.body.replayed, true);
+  assert.equal(again.body.task.title, '바뀐 제목');
+  assert.ok(JSON.stringify(s.idem).length < 2000);
 });

@@ -65,7 +65,8 @@
   };
   const icon = (k) => `<svg class="ic" viewBox="0 0 16 16" aria-hidden="true">${ICON[k]}</svg>`;
   const chip = (st) => `<span class="chip st-${st}">${icon(st)}${STATUS[st]}</span>`;
-  const stageChip = (s) => `<span class="chip sg-${s.state}">${icon(s.state)}${esc(s.text)}</span>`;
+  const stageChip = (s) => `<span class="chip sg-${s.state}">${icon(s.state === 'redo' ? 'hold' : s.state)}${esc(s.text)}</span>`;
+  const flags = (t) => t.failing.map((f) => `<span class="chip sg-fail">${icon('fail')}${esc(f)}</span>`).join('') + (t.redo || []).map((f) => `<span class="chip sg-redo">${icon('hold')}${esc(f)}</span>`).join('');
   function who(u, opt) {
     if (!u) return '<span class="who none">정해지지 않음</span>';
     const me = u.id === S.viewer ? '<em class="me">나</em>' : '';
@@ -109,7 +110,7 @@
   window.addEventListener('resize', drawThreads);
 
   /* ───────── 저장 흐름: 한 번 만든 요청 키를 재시도에도 그대로 쓴다 ───────── */
-  const PENDING = { type: 'err', title: '저장 응답을 받지 못했습니다', lines: ['반영되었는지 확인되지 않았습니다. 재시도해도 두 번 저장되지 않습니다. 재시도 또는 반영 여부 확인 전까지 입력이 잠깁니다.'], retry: true };
+  const PENDING = { type: 'err', title: '저장 응답을 받지 못했습니다', lines: ['반영 여부가 확인되지 않았습니다. 재시도해도 중복 저장되지 않습니다.', '확인 전까지 입력이 잠깁니다.'], retry: true };
   async function save(op) {
     if (S.saving) { S.flash = { type: 'busy', title: '앞의 저장이 아직 끝나지 않았습니다', lines: ['이 저장은 보내지 않았습니다. 앞의 저장이 끝난 뒤 다시 눌러 주세요.'] }; paintFlash(); return; }
     const sig = JSON.stringify([op.method, op.path, op.body]), from = location.hash;
@@ -149,9 +150,9 @@
         S.ui.base = latest; S.ui.mode = 'confirm';
         S.flash = { type: 'err', title: '다른 사람이 먼저 이 업무를 바꿨습니다', lines: ['저장되지 않았습니다. 아래 표는 최신 내용과 내 수정을 다시 비교한 것입니다. 확인한 뒤 저장해 주세요.'] };
       } else if (latest && S.ui.rec) {
-        const cvChanged = S.ui.cv !== latest.criteria_version;
-        S.ui.cv = latest.criteria_version; S.ui.rev = latest.rev;
-        S.flash = { type: 'err', title: cvChanged ? '완료 조건이 바뀌었습니다' : '다른 사람이 먼저 이 업무를 변경했습니다', lines: ['저장되지 않았습니다. 최신 내용을 확인한 뒤 다시 저장해 주세요. 입력한 내용은 그대로 있습니다.'] };
+        const cvChanged = S.ui.cv !== latest.criteria_version, implChanged = (S.ui.seenImpl || null) !== latest.latest_impl;
+        S.ui.cv = latest.criteria_version; S.ui.rev = latest.rev; S.ui.seenImpl = latest.latest_impl;
+        S.flash = { type: 'err', title: cvChanged ? '완료 조건이 바뀌었습니다' : implChanged ? '구현이 다시 보고되었습니다' : '다른 사람이 먼저 이 업무를 변경했습니다', lines: ['저장되지 않았습니다. 최신 내용을 확인한 뒤 다시 저장해 주세요. 입력한 내용은 그대로 있습니다.'] };
       } else {
         if (e.status === 409) S.ui = {};
         S.flash = { type: 'err', title: '저장하지 못했습니다', lines: [e.message] };
@@ -197,8 +198,8 @@
     return `<li><a class="item ${decide ? 'decide' : ''}" href="#task-${t.id}${decide ? '-decide' : ''}">
       <span class="item-top">${decide ? '' : chip(t.status)}<span class="crumb">${esc(t.project.name)}</span><span class="item-by">${by}</span></span>
       <b class="item-title">${esc(decide ? t.question : t.title)}</b>${decide ? '' : reason}
-      ${t.failing.length ? `<span class="item-line reason"><small>검증</small>${esc(t.failing.join(', '))}</span>` : ''}
-      ${decide ? `<span class="item-go">선택지 ${t.option_count}개 중 결정 →</span>` : `<span class="item-line one"><small>다음 조치</small><span class="clip" title="${esc(t.next_action)}"><b>${esc(t.next_action)}</b></span></span>`}</a></li>`;
+      ${t.failing.length || (t.redo || []).length ? `<span class="item-line reason"><small>검증</small>${esc(t.failing.concat(t.redo || []).join(', '))}</span>` : ''}
+      ${decide ? `<span class="item-go">선택지 ${t.option_count}개 · 결정 →</span>` : `<span class="item-line one"><small>다음 조치</small><span class="clip" title="${esc(t.next_action)}"><b>${esc(t.next_action)}</b></span></span>`}</a></li>`;
   }
   function viewHome(h) {
     const n = h.decisions.length + h.handoffs.length, sc = h.since;
@@ -220,8 +221,8 @@
     return `
       <header class="page-head"><p class="eyebrow">${esc(h.me.name)} 님 · ${esc(h.me.team)}</p>
         <h1>${n ? `처리할 업무 <mark>${n}건</mark>` : '처리할 업무가 없습니다'}</h1></header>
-      <div class="home-grid">
-        <div class="col">${n ? '' : '<p class="none-line">판단 대기 또는 인계받은 업무가 생기면 여기에 표시됩니다.</p>'}
+      <div class="home-grid ${n ? '' : 'solo'}">
+        <div class="col" ${n ? '' : 'hidden'}>
           ${h.decisions.length ? decSec : ''}${n ? handSec : ''}
         </div>
         <aside class="col">${since}
@@ -239,12 +240,12 @@
           <div class="fact next one"><dt>다음 조치</dt><dd><span class="clip" title="${esc(t.next_action)}"><span class="${hlMine(t)}">${esc(t.next_action)}</span></span>${who(t.next_owner)}</dd></div></dl>`);
     if (single) {
       return `<li class="req ${r.status === 'done' ? 'is-done' : ''} ${focus === r.id ? 'focus' : ''}" id="req-${r.id}" data-status="${r.status}">
-        <div class="req-head">${chip(r.status)}<h4><a href="#task-${single.id}">${esc(r.title)}</a></h4>${single.failing.map((f) => `<span class="chip sg-fail">${icon('fail')}${esc(f)}</span>`).join('')}</div>${facts(single)}</li>`;
+        <div class="req-head">${chip(r.status)}<h4><a href="#task-${single.id}">${esc(r.title)}</a></h4>${flags(single)}</div>${facts(single)}</li>`;
     }
     const same = r.tasks.length > 0 && r.tasks.every((t) => t.status === r.status);
     const tasks = r.tasks.map((t) => `
       <li class="trow ${t.status === 'done' ? 'is-done' : ''}">
-        <div class="trow-main">${same ? '' : chip(t.status)}<a href="#task-${t.id}">${esc(t.title)}</a>${t.failing.map((f) => `<span class="chip sg-fail">${icon('fail')}${esc(f)}</span>`).join('')}</div>
+        <div class="trow-main">${same ? '' : chip(t.status)}<a href="#task-${t.id}">${esc(t.title)}</a>${flags(t)}</div>
         ${facts(t)}
       </li>`).join('');
     return `<li class="req ${r.status === 'done' ? 'is-done' : ''} ${focus === r.id ? 'focus' : ''}" id="req-${r.id}" data-status="${r.status}">
@@ -292,8 +293,8 @@
       <form id="edit-form" class="form">
         <label class="wide">제목<input id="f-title" name="title" value="${esc(d.title)}" maxlength="200" required></label>
         <label>상태<select id="f-status" name="status">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${d.status === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
-        <label>다음 담당자<select id="f-owner" name="next_owner_id"><option value="">정해지지 않음</option>${t.members.map((u) => `<option value="${u.id}" ${d.next_owner_id === u.id ? 'selected' : ''}>${esc(u.name)} · ${esc(u.team)}</option>`).join('')}</select></label>
-        <label class="wide" id="f-reason-wrap" ${['blocked', 'hold'].includes(d.status) ? '' : 'hidden'}><span id="f-reason-l">${d.status === 'hold' ? '보류 사유' : '막힘 사유'}</span><input id="f-reason" name="blocked_reason" value="${esc(d.blocked_reason)}"><span class="field-err" id="f-reason-err" hidden>사유가 필요합니다.</span></label>
+        <label>다음 조치 담당자<select id="f-owner" name="next_owner_id"><option value="">정해지지 않음</option>${t.members.map((u) => `<option value="${u.id}" ${d.next_owner_id === u.id ? 'selected' : ''}>${esc(u.name)} · ${esc(u.team)}</option>`).join('')}</select></label>
+        <label class="wide" id="f-reason-wrap" ${['blocked', 'hold'].includes(d.status) ? '' : 'hidden'}><span id="f-reason-l">${d.status === 'hold' ? '보류 사유' : '막힘 사유'}</span> <small>(필수)</small><input id="f-reason" name="blocked_reason" value="${esc(d.blocked_reason)}"><span class="field-err" id="f-reason-err" hidden>사유를 입력해 주세요.</span></label>
         <label class="wide">다음 조치<textarea id="f-next" name="next_action" rows="2">${esc(d.next_action)}</textarea></label>
         <label class="wide">진행 상황<textarea id="f-state" name="current_state" rows="2">${esc(d.current_state)}</textarea></label>
         <label class="wide">완료 조건 <small>한 줄에 하나씩. 바꾸면 검증 기준이 새로 시작됩니다.</small><textarea id="f-criteria" name="done_criteria" rows="4">${esc(d.done_criteria.join('\n'))}</textarea></label>
@@ -303,7 +304,7 @@
   function draftDiff(t, d) {
     const name = (id) => { const u = t.members.find((m) => m.id === id); return u ? `${u.name}(${u.team})` : '정해지지 않음'; };
     const cur = shape(t);
-    const L = { title: '제목', status: '상태', next_owner_id: '다음 담당자', blocked_reason: d.status === 'hold' ? '보류 사유' : '막힘 사유', next_action: '다음 조치', current_state: '진행 상황', done_criteria: '완료 조건' };
+    const L = { title: '제목', status: '상태', next_owner_id: '다음 조치 담당자', blocked_reason: d.status === 'hold' ? '보류 사유' : '막힘 사유', next_action: '다음 조치', current_state: '진행 상황', done_criteria: '완료 조건' };
     const fmt = (k, v) => (k === 'status' ? STATUS[v] : k === 'next_owner_id' ? name(v) : k === 'done_criteria' ? v.join(' / ') : v || '(비어 있음)');
     const rows = [], fields = {};
     Object.keys(L).forEach((k) => {
@@ -315,7 +316,7 @@
     const d = S.ui.draft, { rows, name } = draftDiff(S.ui.base, d);
     const notes = [];
     if (rows.some((r) => r.k === 'done_criteria')) notes.push('완료 조건이 바뀌어 지금까지의 검증 결과는 종전 기준으로 남습니다. 새 조건으로 다시 검증해야 합니다.');
-    if (rows.some((r) => r.k === 'next_owner_id') && d.next_owner_id && d.status !== 'done') notes.push(`${name(d.next_owner_id)} 님이 담당자가 되고, 그 사람의 ‘인계받은 업무’에 표시됩니다.`);
+    if (rows.some((r) => r.k === 'next_owner_id') && d.next_owner_id && d.status !== 'done') notes.push(`${name(d.next_owner_id)} 님이 업무 담당자와 다음 조치 담당자가 되고, 그 사람의 ‘인계받은 업무’에 표시됩니다.`);
     if (rows.some((r) => r.k === 'status') && d.status === 'done') notes.push(`현행 기준의 ${(t.stages.find((x) => x.key === 'func') || {}).label}에서 통과한 경우에만 완료로 저장됩니다.`);
     return `<section class="panel confirm" aria-labelledby="cf-h"><h2 id="cf-h">저장 시 변경 내용</h2>
       ${rows.length ? `<div class="scroll-x"><table class="diff"><thead><tr><th>항목</th><th>지금</th><th>저장 후</th></tr></thead><tbody>
@@ -332,7 +333,7 @@
     }
     const sel = S.ui.option, o = d.options.find((x) => x.id === sel);
     return `<section class="panel decision ${d.can_decide ? '' : 'locked'}" id="sec-decide" aria-labelledby="dc-h">
-      <h2 id="dc-h">${d.can_decide ? '결정 요청' : `결정 대기 중 · ${nm(d.owner)} 님 결정`}</h2>
+      <h2 id="dc-h">${d.can_decide ? '결정 요청' : `결정 대기 · 결정권자 ${nm(d.owner)}`}</h2>
       <p class="q">${esc(d.question)}</p>
       ${t.blocked_reason ? `<p class="item-line reason"><small>막힘 사유</small>${esc(t.blocked_reason)}</p>` : ''}
       <p class="muted small">${esc(d.why)} · ${nm(d.requested_by)} 요청 · ${when(d.requested_at)}</p>
@@ -340,10 +341,10 @@
         <label class="opt ${sel === x.id ? 'on' : ''}">${d.can_decide ? `<input type="radio" name="opt" id="opt-${x.id}" value="${x.id}" ${sel === x.id ? 'checked' : ''} data-act="pick">` : ''}
           <span class="opt-body"><b>${esc(x.label)}</b>${d.recommended === x.id ? `<em class="rec">${esc(d.requested_by.name)} 추천</em>` : ''}<span>${esc(x.effect)}</span></span></label>`).join('')}</div>
       ${!d.can_decide ? '' : `<div class="will" id="will">${o ? `<h3>결정 시 변경 내용</h3><dl class="facts tight">
-          <div class="fact"><dt>다음 담당자</dt><dd>${who(t.next_owner)} → ${who(o.next_owner)}</dd></div>
+          <div class="fact"><dt>다음 조치 담당자</dt><dd>${who(t.next_owner)} → ${who(o.next_owner)}</dd></div>
           <div class="fact next"><dt>다음 조치</dt><dd><b>${esc(o.next_action)}</b></dd></div>
           ${t.status === 'blocked' ? '<div class="fact"><dt>상태</dt><dd>막힘 → 시작 전</dd></div>' : ''}</dl>` : ''}
-          <div class="row"><button class="btn primary" data-act="decide" ${o ? '' : 'disabled'}>선택한 안으로 확정</button>${o ? '' : '<span class="muted small">선택지를 고르면 확정할 수 있습니다.</span>'}</div></div>`}
+          <div class="row"><button class="btn primary" data-act="decide" ${o ? '' : 'disabled'}>선택한 안으로 확정</button>${o ? '' : ''}</div></div>`}
     </section>`;
   }
   function recordForm(t) {
@@ -353,34 +354,38 @@
     const kinds = [['note', '메모']].concat(t.stages.filter((x) => may(x.key)).map((x) => [x.key, x.key === 'impl' ? '구현 완료 보고' : x.label]));
     const reviewer = !built && t.next_owner && t.next_owner.id === S.viewer && kinds.some((x) => x[0] === 'func');
     if (reviewer && !S.ui.kind) { S.ui.kind = 'func'; S.ui.after = 'keep'; }
-    const k = kinds.some((x) => x[0] === S.ui.kind) ? S.ui.kind : 'note', oc = S.ui.outcome || 'pass', canPass = t.status !== 'done', after = canPass ? S.ui.after || 'keep' : 'keep';
-    const stage = t.stages.find((x) => x.key === k), needs = stage && k !== 'impl', build = t.track === 'build' && ['impl', 'func'].includes(k);
+    const k = kinds.some((x) => x[0] === S.ui.kind) ? S.ui.kind : 'note', oc = S.ui.outcome || 'pass', canPass = t.status !== 'done';
+    let after = canPass ? S.ui.after || 'keep' : 'keep';
+    const stage = t.stages.find((x) => x.key === k), needs = stage && k !== 'impl';
+    if (needs && after === 'review') after = 'keep';
+    const build = t.track === 'build' && ['impl', 'func'].includes(k);
     const others = t.members.filter((u) => u.id !== S.viewer);
     const reviewStage = t.stages.find((x) => x.key === 'func'), reviewName = reviewStage ? reviewStage.label : '제3자 검수';
     const will = [];
     const ow = k === 'impl' ? '구현 완료' : stage ? outWord(t, k, oc) : '';
     if (stage) will.push(`${stage.label} 결과가 ‘${ow}’${ro(ow)} 기록됩니다.`);
-    if (stage && t.status === 'done' && oc === 'fail' && k !== 'impl') will.push('업무가 완료에서 진행 중으로 돌아갑니다.');
-    if (k === 'func' && after === 'keep' && t.next_owner && t.next_owner.id === S.viewer && t.assignee && t.assignee.id !== S.viewer && t.status !== 'done') will.push(`업무가 담당자 ${t.assignee.name}(${t.assignee.team}) 님에게 돌아갑니다.`);
-    if (after === 'work') will.push(`담당자가 바뀌고, 그 사람의 처리할 업무에 표시됩니다.${t.status === 'todo' ? ' 상태는 진행 중으로 바뀝니다.' : ''}`);
-    if (after === 'review') will.push(`담당자는 그대로이고, 요청받은 사람의 처리할 업무에 표시됩니다.${t.status === 'todo' ? ' 상태는 진행 중으로 바뀝니다.' : ''}`);
+    if (stage && t.status === 'done' && (k === 'impl' || oc === 'fail')) will.push(k === 'impl' ? '업무가 완료에서 진행 중으로 돌아가고, 이전 검증 결과는 효력을 잃습니다.' : '업무가 완료에서 진행 중으로 돌아갑니다.');
+    if (k === 'func' && after === 'keep' && t.next_owner && t.next_owner.id === S.viewer && t.assignee && t.assignee.id !== S.viewer && t.status !== 'done') will.push(`다음 조치 담당자가 업무 담당자 ${t.assignee.name}(${t.assignee.team}) 님으로 바뀝니다.`);
+    if (after === 'work') will.push(`업무 담당자와 다음 조치 담당자가 모두 그 사람으로 바뀝니다.${t.status === 'todo' ? ' 상태는 진행 중으로 바뀝니다.' : ''}`);
+    if (after === 'review') will.push(`업무 담당자는 그대로이고, 요청받은 사람이 다음 조치 담당자가 됩니다.${t.status === 'todo' ? ' 상태는 진행 중으로 바뀝니다.' : ''}`);
     return `<form id="rec-form" class="form rec-form">
       <label ${kinds.length > 1 ? '' : 'hidden'}>종류<select id="r-kind" name="kind" data-act="rec-kind">${kinds.map(([v, l]) => `<option value="${v}" ${k === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
       <fieldset ${needs ? '' : 'hidden'}><legend>결과</legend>
         <label class="radio"><input type="radio" name="outcome" id="r-pass" value="pass" ${oc === 'pass' ? 'checked' : ''} data-act="rec-outcome">${outWord(t, k, 'pass')}</label>
         <label class="radio"><input type="radio" name="outcome" id="r-fail" value="fail" ${oc === 'fail' ? 'checked' : ''} data-act="rec-outcome">${outWord(t, k, 'fail')}</label></fieldset>
       <label class="wide">내용 <small>(필수)</small><textarea id="r-body" name="body" rows="3" maxlength="2000" required placeholder="무엇을 했고 결과가 어땠는지 적습니다">${esc(S.ui.body || '')}</textarea></label>
-      <label class="wide">근거 내용 <small>${needs ? '(필수)' : '(생략 가능)'}</small><input id="r-evidence" name="evidence" maxlength="2000" value="${esc(S.ui.evidence || '')}" placeholder="확인한 건수, 화면, 문서 이름 등"></label>
+      <label class="wide">근거 <small>${needs ? '(필수)' : '(생략 가능)'}</small><input id="r-evidence" name="evidence" maxlength="2000" value="${esc(S.ui.evidence || '')}" placeholder="확인한 건수, 화면, 문서 이름 등"></label>
       ${build ? `<label>코드 변경 번호(커밋) <small>(생략 가능)</small><input id="r-commit" name="commit" maxlength="40" value="${esc(S.ui.commit || '')}" placeholder="예: 2ec355d"></label>
       <div class="pair"><label>시험 통과 건수 <small>(생략 가능)</small><input id="r-tp" name="tp" type="number" min="0" value="${esc(S.ui.tp || '')}"></label>
         <label>시험 전체 건수 <small>(생략 가능)</small><input id="r-tt" name="tt" type="number" min="1" value="${esc(S.ui.tt || '')}"></label></div>` : ''}
-      ${!canPass ? '' : `<fieldset class="wide"><legend>저장 후 처리</legend>
-        <label class="radio"><input type="radio" name="after" id="r-keep" value="keep" ${after === 'keep' ? 'checked' : ''} data-act="rec-after">담당자 유지</label>
-        <label class="radio"><input type="radio" name="after" id="r-review" value="review" ${after === 'review' ? 'checked' : ''} data-act="rec-after">${esc(reviewName)} 요청</label>
-        <label class="radio"><input type="radio" name="after" id="r-work" value="work" ${after === 'work' ? 'checked' : ''} data-act="rec-after">다른 담당자에게 인계</label></fieldset>`}
+      ${!canPass ? '' : `<fieldset class="wide"><legend>저장 후 인계</legend>
+        <label class="radio"><input type="radio" name="after" id="r-keep" value="keep" ${after === 'keep' ? 'checked' : ''} data-act="rec-after">${reviewer && k === 'func' ? '업무 담당자에게 회신' : '인계 없음'}</label>
+        ${needs ? '' : `<label class="radio"><input type="radio" name="after" id="r-review" value="review" ${after === 'review' ? 'checked' : ''} data-act="rec-after">${esc(reviewName)} 요청</label>`}
+        <label class="radio"><input type="radio" name="after" id="r-work" value="work" ${after === 'work' ? 'checked' : ''} data-act="rec-after">업무 인계(업무 담당자 변경)</label></fieldset>`}
+      ${after === 'review' && !others.some((u) => !t.did_work.includes(u.id)) ? `<p class="note warn wide">이 업무를 열람할 수 있는 사람이 모두 이 업무를 맡았던 사람이라 ${esc(reviewName)}을 요청할 사람이 없습니다. 열람자를 추가해야 하며, 열람자 관리는 아직 제공되지 않습니다.</p>` : ''}
       ${after === 'keep' ? '' : `<label>${after === 'review' ? (t.track === 'check' ? '검수 담당' : '검증 담당') : '인계 대상'} <small>(필수)</small><select id="r-to" name="to" required><option value="">선택하세요</option>${others.filter((u) => after !== 'review' || !t.did_work.includes(u.id)).map((u) => `<option value="${u.id}" ${S.ui.to === u.id ? 'selected' : ''}>${esc(u.name)} · ${esc(u.team)}</option>`).join('')}</select></label>
         <label>${after === 'review' ? '요청 내용' : '인계 후 조치'} <small>(필수)</small><input id="r-act" name="act" maxlength="500" required value="${esc(S.ui.act != null ? S.ui.act : after === 'review' ? (t.track === 'check' ? '결과를 검수하고 검수 결과를 기록한다' : '결과를 검증하고 검증 결과를 기록한다') : '')}"></label>`}
-      ${will.length ? `<p class="note wide"><b>저장하면</b> ${esc(will.join(' '))}</p>` : ''}
+      ${will.length ? `<p class="note wide"><b>저장 시</b> ${esc(will.join(' '))}</p>` : ''}
       <div class="form-act wide"><button class="btn primary" type="submit">기록 저장</button><button class="btn ghost" type="button" data-act="rec-close">작성 취소</button></div></form>`;
   }
   function viewTask(t, part) {
@@ -390,7 +395,7 @@
       <nav class="crumbs" aria-label="위치"><a href="#project-${t.project.id}">${esc(t.project.name)}</a>${t.milestone ? `<span>${esc(t.milestone.title)}</span>` : '<span>후순위</span>'}
         <a href="#project-${t.project.id}-${t.requirement.id}" class="req-link"><small>상위 요구사항</small>${esc(t.requirement.title)}</a></nav>
       <header class="task-head"><div><h1 class="${t.title.length > 44 ? 'long' : ''}">${esc(t.title)}</h1>
-        <div class="meta">${chip(t.status)}${t.failing.map((f) => `<button class="chip sg-fail as-btn" data-act="goto" data-v="sec-verify">${icon('fail')}${esc(f)}</button>`).join('')}<span class="mi"><small>업무 담당자</small>${who(t.assignee)}</span><span class="mi"><small>마지막 수정</small>${when(t.updated_at)}</span>${t.restricted ? '<span class="tag lock">열람 제한</span>' : ''}</div></div>
+        <div class="meta">${chip(t.status)}${t.failing.map((f) => `<button class="chip sg-fail as-btn" data-act="goto" data-v="sec-verify">${icon('fail')}${esc(f)}</button>`).join('')}${(t.redo || []).map((f) => `<button class="chip sg-redo as-btn" data-act="goto" data-v="sec-verify">${icon('hold')}${esc(f)}</button>`).join('')}<span class="mi"><small>업무 담당자</small>${who(t.assignee)}</span><span class="mi"><small>마지막 수정</small>${when(t.updated_at)}</span>${t.restricted ? '<span class="tag lock">열람 제한</span>' : ''}</div></div>
         ${editing || confirming ? '' : '<button class="btn" data-act="edit">수정</button>'}</header>`;
     const hero = t.status === 'done' ? '<p class="done-line">완료된 업무입니다. 남은 조치가 없습니다.</p>' : `
       <section class="hero ${t.blocked_reason ? 'two' : ''}">
@@ -407,7 +412,7 @@
       const parts = [];
       if (x.proof && x.proof.test_total != null) parts.push(`시험 ${x.proof.test_total}건 중 ${x.proof.test_passed}건 통과`);
       if (x.proof && x.proof.commit) parts.push(`코드 변경 <code>${esc(x.proof.commit.slice(0, 10))}</code>`);
-      return x.evidence_level === 'checkable' ? `<span class="ev-tag checkable">검증 가능 근거</span>${parts.join(' · ')}` : '<span class="ev-tag stated">서술 근거</span>';
+      return x.evidence_level === 'checkable' ? `<span class="ev-tag checkable">재확인 가능 근거</span>${parts.join(' · ')}` : '<span class="ev-tag stated">서술 근거</span>';
     };
     const recItem = (r) => `<li id="rec-${r.id}" class="${r.is_current_criteria || !r.is_stage ? '' : 'old'}">
           <div class="tl-head"><b>${esc(r.kind_label)}</b>${r.outcome && r.kind !== 'impl' ? `<span class="chip sg-${r.outcome}">${icon(r.outcome)}${outWord(t, r.kind, r.outcome)}</span>` : ''}
@@ -429,7 +434,7 @@
           <ol class="stages ${t.stages.length === 1 ? 'single' : ''}">${t.stages.map((s) => `<li class="sg sg-${s.state}"><div class="sg-top"><b>${esc(s.label)}</b>${stageChip(s)}</div>
             ${s.current && s.state === 'fail' ? `<p class="sg-why">${esc(s.current.summary)}</p>` : ''}
             ${s.current ? `<p class="sg-ev">${proof(s.current)} <button class="link" data-act="goto" data-v="rec-${s.current.record_id}">기록 보기</button></p>` : ''}
-            ${s.previous ? `<p class="sg-prev">${s.previous.void_reason ? `<b>${esc(s.previous.text)} · 효력 없음</b> ${esc(s.previous.void_reason)}` : `종전 기준(${s.previous.version}차)에서는 ${esc(s.previous.text)}`} <button class="link" data-act="goto" data-v="rec-${s.previous.record_id}">기록 보기</button></p>` : ''}</li>`).join('')}</ol>
+            ${s.previous ? `<p class="sg-prev">${s.previous.void_reason ? `<b>종전 ‘${esc(s.previous.text)}’ 결과는 효력 없음</b>` : `종전 기준(${s.previous.version}차)에서는 ${esc(s.previous.text)}`} <button class="link" data-act="goto" data-v="rec-${s.previous.record_id}">기록 보기</button></p>` : ''}</li>`).join('')}</ol>
         </section>
       </div>
       <section class="panel" id="sec-records" aria-labelledby="rc-h"><header class="row"><h2 id="rc-h">기록 <span class="num">${t.records.length}</span></h2>
@@ -437,7 +442,7 @@
         ${S.ui.rec && !S.ui.recHero ? recordForm(t) : ''}
         ${t.records.length ? `<ol class="timeline">${t.records.slice(0, 2).map(recItem).join('')}</ol>` : '<p class="muted">아직 기록이 없습니다.</p>'}
         ${t.records.length > 2 ? `<details class="fold"><summary>이전 기록 ${t.records.length - 2}건</summary><ol class="timeline">${t.records.slice(2).map(recItem).join('')}</ol></details>` : ''}</section>`;
-    return head + (editing ? editForm(t) : confirming ? confirmPanel(t) : (t.decision_open ? '' : hero) + (S.ui.rec && S.ui.recHero ? `<section class="panel" id="rec-here"><h2>결과 기록</h2>${recordForm(t)}</section>` : '') + (t.decision ? decisionPanel(t) : '')) + body;
+    return head + (editing ? editForm(t) : confirming ? confirmPanel(t) : (t.decision_open ? '' : hero) + (S.ui.rec && S.ui.recHero ? `<section class="panel" id="rec-here"><h2>결과 기록 및 인계</h2>${recordForm(t)}</section>` : '') + (t.decision ? decisionPanel(t) : '')) + body;
   }
 
   /* ───────── 화면: 검색, AI 현황 ───────── */
@@ -451,8 +456,8 @@
     return `<header class="page-head"><p class="eyebrow">검색</p><h1>‘${esc(r.q)}’ 결과 ${r.results.length}건</h1>
       </header>
       ${r.results.length ? `<ul class="results">${r.results.map((t) => `<li class="card">
-        <header><span class="row">${chip(t.status)}${t.failing.map((f) => `<span class="chip sg-fail">${icon('fail')}${esc(f)}</span>`).join('')}</span><span class="crumb">${esc(t.project.name)}</span></header>
-        <h3><a href="#task-${t.id}">${esc(t.title)}</a></h3>
+        <header><span class="row">${chip(t.status)}${flags(t)}</span><span class="crumb">${esc(t.project.name)}</span></header>
+        <h3><a class="ul" href="#task-${t.id}">${esc(t.title)}</a></h3>
         <ul class="hits">${t.hits.filter((h) => h.where !== '제목').map((h) => `<li><span>${esc(h.where)}</span>${mark(h.text, r.q)}</li>`).join('')}</ul>
         <footer class="links"><a class="btn ghost" href="#project-${t.project.id}-${t.requirement.id}">상위 요구사항 보기</a>
           ${t.verify_count ? `<a class="btn ghost" href="#task-${t.id}-verify">검증 이력 보기 <span class="sub">${t.verify_count}건</span></a>` : ''}</footer></li>`).join('')}</ul>`
@@ -465,7 +470,7 @@
         <header class="row"><div>${who(x.agent, 'plain')}</div><span class="chip ${x.connected ? 'sg-pass' : 'st-hold'}">${icon(x.connected ? 'pass' : 'hold')}연결 상태: ${esc(x.state_text)}</span></header>
         <p class="ag-task"><small>맡은 업무</small><a href="#task-${x.task.id}">${esc(x.task.title)}</a></p>
         ${x.connected ? '' : `<p class="note warn">연결이 끊겨 지금 상태를 확인할 수 없습니다. 아래는 끊기기 전에 확인한 결과입니다.</p>`}
-        <div class="ag-grid"><div class="box"><small>마지막으로 확인한 결과</small><p>${esc(x.last_result)}</p><span>확인 시각 ${esc(abs(x.last_result_at))} · ${when(x.last_result_at)}</span></div>
+        <div class="ag-grid"><div class="box"><small>최종 확인 결과</small><p>${esc(x.last_result)}</p><span>확인 시각 ${esc(abs(x.last_result_at))} · ${when(x.last_result_at)}</span></div>
           <div class="box"><small>최근 조회 시각</small><p>${esc(abs(x.last_polled_at))}</p><span>${when(x.last_polled_at)} · ${x.connected ? '조회됨' : '응답 없음'}</span></div></div>
         <footer class="row"><button class="btn" data-act="poll" data-v="${x.agent.id}">재조회</button>
           <button class="link demo" data-act="link" data-v="${x.agent.id}" data-on="${x.connected ? 0 : 1}">시연용: ${x.connected ? '연결 끊기' : '연결 복구'}</button></footer></article>`).join('')}</div>`
@@ -537,7 +542,7 @@
     const el = id && document.getElementById(id);
     if (el) el.scrollIntoView({ block: 'start' }); else window.scrollTo(0, 0);
   }
-  async function navigate() { S.ui = {}; if (S.pending) await resolvePending(); else if (!S.saving) S.flash = null; const r = await render(); if (r) focusPart(r); }
+  async function navigate() { S.ui = {}; if (parseHash().view !== 'search') S.q = ''; if (S.pending) await resolvePending(); else if (!S.saving) S.flash = null; const r = await render(); if (r) focusPart(r); }
   window.addEventListener('hashchange', navigate);
 
   function startEdit() {
@@ -567,7 +572,7 @@
     else if (act === 'edit-back') { S.ui.mode = 'edit'; render(); }
     else if (act === 'edit-save') { const { fields } = draftDiff(S.ui.base, S.ui.draft); save({ method: 'PATCH', path: 'tasks/' + S.ui.base.id, body: { rev: S.ui.base.rev, fields } }); }
     else if (act === 'decide') save({ method: 'POST', path: `tasks/${S.task.id}/decision`, body: { option: S.ui.option, rev: S.task.rev } });
-    else if (act === 'rec-open') { S.ui.rec = true; S.ui.recHero = v === 'pass'; S.ui.cv = S.task.criteria_version; S.ui.rev = S.task.rev; if (v === 'pass') S.ui.after = S.task.assignee && S.task.assignee.id === S.viewer ? 'review' : S.task.did_work.includes(S.viewer) ? 'work' : 'keep'; await render(); const el = document.getElementById('rec-form'); el.scrollIntoView({ block: 'center' }); document.getElementById('r-body').focus(); }
+    else if (act === 'rec-open') { S.ui.rec = true; S.ui.recHero = v === 'pass'; S.ui.cv = S.task.criteria_version; S.ui.rev = S.task.rev; S.ui.seenImpl = S.task.latest_impl; if (v === 'pass') S.ui.after = S.task.assignee && S.task.assignee.id === S.viewer ? 'review' : S.task.did_work.includes(S.viewer) ? 'work' : 'keep'; await render(); const el = document.getElementById('rec-form'); el.scrollIntoView({ block: 'center' }); document.getElementById('r-body').focus(); }
     else if (act === 'rec-close') { S.ui.rec = false; render(); }
     else if (act === 'goto') goto(v);
     else if (act === 'retry' && S.pending) { if (S.pending.op) save(S.pending.op); else { await resolvePending(); render(); } }
@@ -599,7 +604,7 @@
       keepRec();
       const t = S.task, k = t.stages.some((x) => x.key === S.ui.kind) ? S.ui.kind : 'note', stage = k !== 'note';
       const num = (x) => (x === '' || x == null ? null : Number(x));
-      const body = { kind: k, outcome: stage && k !== 'impl' ? (S.ui.outcome || 'pass') : null, body: S.ui.body, evidence: S.ui.evidence, criteria_version: S.ui.cv };
+      const body = { kind: k, outcome: stage && k !== 'impl' ? (S.ui.outcome || 'pass') : null, body: S.ui.body, evidence: S.ui.evidence, criteria_version: S.ui.cv, seen_impl: S.ui.seenImpl || null };
       if (stage && t.track === 'build' && (S.ui.commit || S.ui.tp || S.ui.tt) && ['impl', 'func'].includes(k)) body.proof = { commit: S.ui.commit, test_passed: num(S.ui.tp), test_total: num(S.ui.tt) };
       if (['work', 'review'].includes(S.ui.after) && t.status !== 'done') { body.handoff = { next_owner_id: S.ui.to, next_action: S.ui.act, purpose: S.ui.after }; body.rev = S.ui.rev; }
       save({ method: 'POST', path: `tasks/${t.id}/records`, body });

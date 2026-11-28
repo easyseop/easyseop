@@ -21,7 +21,7 @@
     { key: 'deploy', label: '운영 배포', pass: '배포됨', fail: '배포 실패', none: '미실시' },
   ];
   const EDITABLE = {
-    title: '제목', status: '상태', next_owner_id: '다음 담당자', next_action: '다음 조치',
+    title: '제목', status: '상태', next_owner_id: '다음 조치 담당자', next_action: '다음 조치',
     blocked_reason: '막힘 사유', current_state: '진행 상황', done_criteria: '완료 조건',
   };
 
@@ -113,7 +113,7 @@
       current_state: '운영에 배포되어 사용 중.', updated_at: ago(150) });
     T({ id: 't3', project_id: 'p1', requirement_id: 'r3', title: '알림 링크로 로그인 없이 예약을 변경하게 한다',
       status: 'doing', assignee_id: 'ai_claude', next_owner_id: 'ai_claude',
-      next_action: '만료 시각을 서버에서 다시 검사하도록 고치고 Codex에 재검증을 요청한다',
+      next_action: '만료 시각을 서버에서 다시 검사하도록 고치고 Codex에게 재검증을 요청한다',
       goal: '고객이 매장에 전화하지 않고도 예약을 바꿀 수 있게 한다',
       done_criteria: ['알림 안의 링크로 로그인 없이 예약 시간을 바꿀 수 있다', '변경하면 확인 문자가 온다', '링크는 한 번만 쓸 수 있고 24시간 뒤 만료된다'],
       criteria_version: 2,
@@ -240,10 +240,37 @@
         { id: 'r15', title: '일정과 담당자 부재를 관리한다', own_status: 'hold', note: '후순위' },
         { id: 'r19', title: '결정한 뒤에도 버린 대안과 이유를 남기고 프로젝트별 결정 목록을 둔다', own_status: 'hold', note: '조사 메모(2026-11-28)에서 나온 요구사항. 지금은 선택한 안만 남는다' },
         { id: 'r20', title: '완료·통과 뒤에 실패 기록이 들어오면 재확인 대상으로 알린다', own_status: 'hold', note: '조사 메모에서 나온 요구사항. 지금은 완료 조건이 바뀔 때만 종전 기준으로 내려간다' },
-        { id: 'r21x', title: '커밋과 시험 결과를 저장소에서 자동으로 읽어 근거로 붙인다', own_status: 'hold', note: '지금은 기록하는 쪽이 커밋 번호와 시험 결과를 직접 적는다' },
         { id: 'r22x', title: 'AI 세션이 끝나거나 압축되기 전에 인계 기록을 자동으로 남긴다', own_status: 'hold', note: '조사 메모에서 나온 요구사항. 스킬 허브와 함께 검토' },
         { id: 'r23x', title: '열람 제한이 없는 업무를 저장소의 읽기 전용 파일로 내보낸다', own_status: 'hold', note: '저장은 서버에 둔다. 열람 권한을 파일로는 지킬 수 없기 때문' },
         { id: 'r16', title: '테마를 바꾼다(캐릭터 테마 포함)', own_status: 'hold', note: '캐릭터 형태가 배경과 화면 구성에 녹아야 하고 업무 정보의 가독성을 해치지 않아야 한다' },
+      ],
+    });
+    projects.splice(1, 0, {
+      id: 'p3', name: 'AI 기록 도구', real: true,
+      goal: 'AI가 일하면서 Thread를 직접 갱신해, 사람이 대화를 다시 읽지 않고도 진행 상황을 파악한다',
+      start: '진행 상황이 대화 안에만 남음', finish: 'AI 작업 한 건의 여정이 Thread에 남음',
+      members: ['u_me', 'ai_claude', 'ai_verifier'],
+      milestones: [
+        { id: 'm31', title: 'AI가 Thread를 읽고 쓴다', requirements: [
+          { id: 'r31', title: 'AI가 자신에게 온 업무와 인계 내용을 명령 한 줄로 읽는다' },
+          { id: 'r32', title: 'AI가 결과 기록, 인계, 검증 요청을 명령 한 줄로 남긴다' },
+          { id: 'r33', title: '코드 변경 번호와 시험 결과를 저장소에서 직접 읽어 근거로 붙인다' },
+        ] },
+        { id: 'm32', title: 'AI가 업무를 등록하고 사람에게 묻는다', requirements: [
+          { id: 'r34', title: 'AI가 요구사항 아래에 업무를 등록한다' },
+          { id: 'r35', title: 'AI가 선택지와 함께 사람에게 결정을 요청한다' },
+        ] },
+        { id: 'm33', title: '사람이 따라갈 수 있게 보고한다', requirements: [
+          { id: 'r36', title: 'Claude Code 스킬이 언제 무엇을 기록할지 안내하고, 보고에서는 업무를 번호가 아닌 제목으로 부른다' },
+          { id: 'r37', title: '자잘한 메모는 업무 안에만 남기고, 사람이 알아야 할 변화만 변경 목록에 올린다' },
+        ] },
+      ],
+      later: [
+        { id: 'r38', title: 'Codex용 지침을 같은 도구에 맞춘다', own_status: 'hold', note: 'Claude Code용을 먼저 만든다' },
+        { id: 'r39', title: '세션이 끝나거나 압축되기 전에 인계 기록을 자동으로 남긴다', own_status: 'hold', note: '도구가 자리 잡은 뒤 검토' },
+        { id: 'r40', title: '업무와 기록을 옵시디언 보관함에 마크다운으로 내보낸다', own_status: 'hold', note: '어떤 세션이든 파일만 읽고 이어받게 한다. 저장은 서버에 두고 한 방향으로 내보낸다' },
+        { id: 'r41', title: 'Thread 서버를 실제 프로젝트에서 쓸 수 있게 배포한다', own_status: 'hold', note: '운영 배포는 별도 승인이 필요하다' },
+        { id: 'r42', title: '같은 업무 한 건을 Intent와 Thread로 각각 수행해 비교한다', own_status: 'hold', note: '처음 온 기획자가 배포 가능 여부, 근거, 다음 담당자를 맞히는지로 비교' },
       ],
     });
     projects[0].milestones.slice(0, 3).forEach((m) => m.requirements.forEach((r) => {
@@ -325,6 +352,8 @@
 
   /* ───────────── 조회 도우미 ───────────── */
   const has = (o, k) => !!o && typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
+  // 요청 내용의 지문. 같은 키로 다른 내용이 왔는지 가릴 만큼이면 된다(보안용 아님).
+  const crypto_free_hash = (str) => { let a = 0x811c9dc5, b = 0x01000193; for (let i = 0; i < str.length; i++) { a = Math.imul(a ^ str.charCodeAt(i), 16777619); b = Math.imul(b + str.charCodeAt(i), 2246822519) ^ (b >>> 13); } return str.length + ':' + (a >>> 0).toString(36) + (b >>> 0).toString(36); };
   const txt = (v) => (typeof v === 'string' ? v.trim() : '');
   const ro = (w) => { const ch = w.charCodeAt(w.length - 1) - 0xac00; if (ch < 0 || ch > 11171) return '로'; const j = ch % 28; return j === 0 || j === 8 ? '로' : '으로'; };
   const err = (status, message, extra) => ({ status, body: Object.assign({ error: message }, extra || {}) });
@@ -381,6 +410,10 @@
     if (task.assignee_id && task.assignee_id !== to && !(task.workers || []).includes(task.assignee_id)) task.workers = (task.workers || []).concat([task.assignee_id]);
     task.assignee_id = to;
   }
+  const latestImplId = (state, task) => {
+    const r = state.records.filter((x) => x.task_id === task.id && x.kind === 'impl' && x.criteria_version === task.criteria_version).sort((a, b) => (a.at < b.at ? 1 : -1))[0];
+    return r ? r.id : null;
+  };
   function stagesOf(state, task) {
     const recs = state.records.filter((r) => r.task_id === task.id);
     const lastImpl = recs.filter((r) => r.kind === 'impl' && r.criteria_version === task.criteria_version).map((r) => r.at).sort().pop() || '';
@@ -392,9 +425,10 @@
       if (cur && s.key !== 'impl' && cur.at < lastImpl) why = '구현이 다시 보고되어 이 결과는 효력이 없습니다. 다시 검증해야 합니다.';
       else if (cur && s.key === 'func' && didWork(state, task, cur.author_id)) why = '결과를 남긴 사람이 이 업무를 맡게 되어 이 결과는 효력이 없습니다. 맡지 않은 사람이 다시 남겨야 합니다.';
       if (why) { prev = cur; cur = null; }
-      const st = cur ? cur.outcome : 'none';
+      const st = cur ? cur.outcome : why ? 'redo' : 'none';
+      const redoText = task.track === 'check' ? '재검수 필요' : '재검증 필요';
       return {
-        key: s.key, label: s.label, state: st, text: s[st],
+        key: s.key, label: s.label, state: st, text: st === 'redo' ? redoText : s[st],
         current: cur ? { record_id: cur.id, summary: cur.body.split(/(?<=[.。!?])\s/)[0].slice(0, 120), at: cur.at, by: pubUser(state, cur.author_id), evidence: cur.evidence, proof: proofView(cur.proof), evidence_level: evidenceLevel(cur) } : null,
         previous: prev ? { record_id: prev.id, at: prev.at, version: prev.criteria_version, text: s[prev.outcome], outcome: prev.outcome, void_reason: why } : null,
       };
@@ -415,6 +449,7 @@
       stages: stagesOf(state, t).map((s) => ({ key: s.key, label: s.label, state: s.state, text: s.text, previous: s.previous && { version: s.previous.version, text: s.previous.text, void_reason: s.previous.void_reason } })),
       decision_open: !!(t.decision && !t.decision.chosen), track: t.track,
       failing: stagesOf(state, t).filter((x) => x.state === 'fail').map((x) => `${x.label} ${x.text}`),
+      redo: stagesOf(state, t).filter((x) => x.state === 'redo').map((x) => `${x.label} ${x.text}`),
     };
   }
 
@@ -423,6 +458,7 @@
     const d = t.decision;
     return Object.assign(base, {
       goal: t.goal, done_criteria: t.done_criteria.slice(), rev: t.rev,
+      latest_impl: latestImplId(state, t),
       criteria_log: t.criteria_log.map((c) => ({ version: c.version, items: c.items.slice(), at: c.at, by: pubUser(state, c.by) })),
       rationale: t.rationale.map((r) => {
         // 근거가 가리키는 자료를 볼 수 없으면 연결만 뺀다.
@@ -606,6 +642,10 @@
       proof = { commit: commit || null, test_passed: tp, test_total: tt };
     } else if (commit) proof = { commit, test_passed: null, test_total: null };
     if (['func', 'field'].includes(kind) && !evidence && !proof) return err(422, '검증 결과에는 확인한 근거를 적어 주세요.');
+    // 검증·배포 결과는 기록하는 사람이 본 구현 보고에 대해서만 남긴다. 그 사이 구현이 다시 보고됐으면 받지 않는다.
+    if (['func', 'field', 'deploy'].includes(kind) && (body.seen_impl || null) !== latestImplId(state, task)) {
+      return err(409, '구현이 다시 보고되었습니다. 최신 구현을 확인한 뒤 다시 저장해 주세요.', { task: taskDetail(state, task, uid) });
+    }
     if (kind === 'func') {
       if (didWork(state, task, uid)) return err(422, `이 업무를 맡아 한 사람은 ‘${defs.find((d) => d.key === 'func').label}’ 결과를 남길 수 없습니다. 맡지 않은 다른 사람이 남겨야 합니다.`);
     }
@@ -632,11 +672,11 @@
     const stage = defs.find((s) => s.key === kind);
     // 완료된 업무에 현행 기준의 검증 실패가 들어오면 완료를 풀고 담당자에게 돌려보낸다.
     let reopened = false;
-    if (task.status === 'done' && ['func', 'field', 'deploy'].includes(kind) && outcome === 'fail') {
+    if (task.status === 'done' && (kind === 'impl' || (['func', 'field', 'deploy'].includes(kind) && outcome === 'fail'))) {
       reopened = true;
       task.status = 'doing'; task.next_owner_id = task.assignee_id;
-      task.next_action = `${stage.label} 실패 원인을 확인하고 고친 뒤 다시 검증을 요청한다`;
-      task.current_state = `완료 후 ${stage.label}에서 실패해 다시 열렸다.`;
+      task.next_action = kind === 'impl' ? '다시 구현한 내용의 검증을 요청한다' : `${stage.label} 실패 원인을 확인하고 고친 뒤 다시 검증을 요청한다`;
+      task.current_state = kind === 'impl' ? '완료 후 구현이 다시 보고되어 다시 열렸다. 이전 검증 결과는 효력이 없다.' : `완료 후 ${stage.label}에서 실패해 다시 열렸다.`;
       task.handoff_from = uid; task.handed_at = now;
     }
     let returned = false;
@@ -651,11 +691,14 @@
       if (ho.purpose === 'work') passWork(task, ho.to);
       if (task.status === 'todo') task.status = 'doing';
     }
-    logChange(state, task, (stage ? `${stage.label}: ${stage[outcome]}` : `기록: ${text.slice(0, 30)}`) + (reopened ? '. 완료가 풀림' : '') + (ho && !reopened ? (ho.purpose === 'work' ? `. ${nameOf(state, ho.to)} 님에게 인계` : `. ${nameOf(state, ho.to)} 님에게 검수 요청`) : ''), uid, now);
+    // 사람이 알아야 할 변화만 변경 목록에 올린다. 단순 메모는 업무 안에만 남는다.
+    const moved = ho && !reopened ? (ho.purpose === 'work' ? `${nameOf(state, ho.to)} 님에게 인계` : `${nameOf(state, ho.to)} 님에게 ${task.track === 'check' ? '검수' : '검증'} 요청`) : returned ? `${nameOf(state, task.assignee_id)} 님에게 결과 회신` : '';
+    const what = [stage ? `${stage.label}: ${stage[outcome]}` : '', reopened ? '완료가 풀림' : '', moved].filter(Boolean).join('. ');
+    if (what) logChange(state, task, what, uid, now);
     const ag = state.agents.find((a) => a.id === uid && a.task_id === task.id);
     if (ag) { ag.last_result = text; ag.last_result_at = now; ag.last_polled_at = now; ag.connected = true; }
     return ok({
-      saved: { record_id: rec.id, summary: (stage ? `${stage.label} 결과가 ‘${stage[outcome]}’${ro(stage[outcome])} 기록되었습니다.` : '기록 1건이 추가되었습니다.') + (reopened ? ' 업무가 완료에서 진행 중으로 돌아갔습니다.' : '') + (returned ? ` 업무가 담당자 ${nameOf(state, task.assignee_id)} 님에게 돌아갔습니다.` : '') + (ho && !reopened ? (ho.purpose === 'work' ? ` ${nameOf(state, ho.to)} 님에게 인계했습니다. 담당자도 함께 바뀌었습니다.` : ` ${nameOf(state, ho.to)} 님에게 검수를 요청했습니다.`) : '') },
+      saved: { record_id: rec.id, summary: (stage ? `${stage.label} 결과가 ‘${stage[outcome]}’${ro(stage[outcome])} 기록되었습니다.` : '기록 1건이 추가되었습니다.') + (reopened ? ' 업무가 완료에서 진행 중으로 돌아갔습니다.' : '') + (returned ? ` 업무가 담당자 ${nameOf(state, task.assignee_id)} 님에게 돌아갔습니다.` : '') + (ho && !reopened ? (ho.purpose === 'work' ? ` ${nameOf(state, ho.to)} 님에게 인계했습니다. 담당자도 함께 바뀌었습니다.` : ` ${nameOf(state, ho.to)} 님에게 ${task.track === 'check' ? '검수' : '검증'}를 요청했습니다.`) : '') },
       task: taskDetail(state, task, uid),
     });
   }
@@ -675,7 +718,7 @@
     if ('status' in patch) { if (!has(STATUS, patch.status)) return err(422, '상태를 선택해 주세요.'); next.status = patch.status; }
     if ('next_owner_id' in patch) {
       const id = patch.next_owner_id || null;
-      if (id && !has(state.users, id)) return err(422, '다음 담당자를 찾을 수 없습니다.');
+      if (id && !has(state.users, id)) return err(422, '다음 조치 담당자를 찾을 수 없습니다.');
       if (id && !(isMember(state, task.project_id, id) && (!task.restricted || task.restricted.includes(id)))) return err(422, '이 업무를 볼 수 있는 구성원만 다음 담당자로 지정할 수 있습니다.');
       next.next_owner_id = id;
     }
@@ -693,14 +736,14 @@
     if (['blocked', 'hold'].includes(next.status) && !next.blocked_reason) return err(422, `${STATUS[next.status]} 상태에는 이유를 적어 주세요.`);
     if (!['blocked', 'hold'].includes(next.status)) next.blocked_reason = '';
     if (next.status !== 'done' && !next.next_action) return err(422, '다음 조치를 적어 주세요.');
-    if (next.status !== 'done' && !next.next_owner_id) return err(422, '다음 담당자를 지정해 주세요.');
+    if (next.status !== 'done' && !next.next_owner_id) return err(422, '다음 조치 담당자를 지정해 주세요.');
     if (next.status === 'done' && task.status === 'done' && (next.next_owner_id !== task.next_owner_id || next.next_action !== task.next_action)) {
       return err(422, '완료된 업무는 인계할 수 없습니다. 상태를 먼저 변경해 주세요.');
     }
     const criteriaChanged = JSON.stringify(next.done_criteria) !== JSON.stringify(task.done_criteria);
     if (next.status === 'done' && task.status !== 'done') {
       if (task.decision && !task.decision.chosen) return err(422, '결정 대기 중인 업무는 완료로 바꿀 수 없습니다. 결정이 먼저 내려져야 합니다.');
-      if (next.next_owner_id !== task.next_owner_id) return err(422, '완료로 바꾸면서 다음 담당자를 함께 바꿀 수 없습니다. 따로 저장해 주세요.');
+      if (next.next_owner_id !== task.next_owner_id) return err(422, '완료로 바꾸면서 다음 조치 담당자를 함께 바꿀 수 없습니다. 따로 저장해 주세요.');
     }
     if (next.status === 'done' && (task.status !== 'done' || criteriaChanged)) {
       if (criteriaChanged) return err(422, '완료 조건을 바꾸면 새 기준으로 다시 검증해야 합니다. 상태를 진행 중으로 함께 바꿔 주세요.');
@@ -714,6 +757,7 @@
       const label = k === 'blocked_reason' && (next.status === 'hold' || (task.status === 'hold' && next.status !== 'blocked')) ? '보류 사유' : EDITABLE[k];
       if (JSON.stringify(next[k]) !== JSON.stringify(task[k])) changes.push({ field: k, label, from: show(k, task[k]), to: show(k, next[k]) });
     }
+    if (next.status === 'done' && task.status !== 'done') { for (let i = changes.length - 1; i >= 0; i--) if (['next_action', 'next_owner_id'].includes(changes[i].field)) changes.splice(i, 1); }
     if (!changes.length) return ok({ saved: { summary: '바뀐 항목이 없어 저장하지 않았습니다.', changes: [] }, task: taskDetail(state, task, uid) });
     if (next.status === 'done' && task.status !== 'done') { next.next_owner_id = null; next.next_action = ''; } // 완료된 업무에는 다음 조치가 없다
     const moved0 = next.next_owner_id !== task.next_owner_id && next.next_owner_id;
@@ -735,6 +779,60 @@
       saved: { summary: `${changes.length}개 항목이 반영되었습니다.`, changes, criteria_changed: criteriaChanged },
       task: taskDetail(state, task, uid),
     });
+  }
+
+  // 업무 등록: 요구사항 아래에 구성원이 새 업무를 만든다. 등록한 사람이 업무 담당자가 된다.
+  function createTask(state, uid, body, now) {
+    if (!body || typeof body !== 'object') return err(422, '업무 내용이 올바르지 않습니다.');
+    const fr = typeof body.requirement_id === 'string' ? findReq(state, body.requirement_id) : null;
+    if (!fr || !fr.project.members.includes(uid)) return err(404, '요구사항을 찾을 수 없습니다.');
+    const title = txt(body.title), goal = txt(body.goal), next_action = txt(body.next_action);
+    const criteria = Array.isArray(body.done_criteria) ? body.done_criteria.map(txt).filter(Boolean) : [];
+    if (!title || title.length > 200) return err(422, '제목은 1~200자로 입력해 주세요.');
+    if (!goal || goal.length > 500) return err(422, '목표는 1~500자로 입력해 주세요.');
+    if (!criteria.length || criteria.length > 20 || criteria.some((x) => x.length > 300)) return err(422, '완료 조건은 1~20줄, 한 줄에 300자까지 입력해 주세요.');
+    if (!next_action || next_action.length > 500) return err(422, '다음 조치는 1~500자로 입력해 주세요.');
+    const track = body.track === 'check' ? 'check' : 'build';
+    if (Object.values(state.tasks).some((t) => t.requirement_id === fr.req.id && t.title === title)) return err(409, '같은 요구사항에 같은 제목의 업무가 이미 있습니다.');
+    const id = nextId(state, 't');
+    state.tasks[id] = {
+      id, project_id: fr.project.id, requirement_id: fr.req.id, title, status: 'todo', assignee_id: uid, next_owner_id: uid,
+      next_action, blocked_reason: '', goal, done_criteria: criteria, criteria_version: 1,
+      criteria_log: [{ version: 1, items: criteria.slice(), at: now, by: uid }], current_state: '아직 시작하지 않음.', rationale: [],
+      restricted: null, decision: null, track, workers: [], handoff_from: null, handed_at: null, rev: 1, updated_at: now,
+    };
+    logChange(state, state.tasks[id], '업무 등록', uid, now);
+    return ok({ saved: { summary: '업무가 등록되었습니다.', task_id: id }, task: taskDetail(state, state.tasks[id], uid) });
+  }
+
+  // 결정 요청: 사람이 정해야 할 일을 질문과 선택지로 올린다. 업무는 막힘이 되고 결정권자에게 넘어간다.
+  function requestDecision(state, uid, task, body, now) {
+    if (!body || typeof body !== 'object') return err(422, '결정 요청 내용이 올바르지 않습니다.');
+    if (task.status === 'done') return err(422, '완료된 업무에는 결정을 요청할 수 없습니다.');
+    if (task.decision && !task.decision.chosen) return err(409, '이미 결정 대기 중인 요청이 있습니다.', { task: taskDetail(state, task, uid) });
+    if (body.rev !== task.rev) return err(409, '다른 사람이 먼저 이 업무를 변경했습니다. 최신 내용을 확인한 뒤 다시 요청해 주세요.', { task: taskDetail(state, task, uid) });
+    const question = txt(body.question), reason = txt(body.reason), why = txt(body.why);
+    if (!question || question.length > 200) return err(422, '질문은 1~200자로 입력해 주세요.');
+    if (!reason || reason.length > 500) return err(422, '막힘 사유는 1~500자로 입력해 주세요.');
+    if (why.length > 200) return err(422, '결정이 필요한 이유는 200자까지 입력할 수 있습니다.');
+    const owner = body.owner_id;
+    if (!has(state.users, owner) || state.users[owner].kind !== 'human' || !canSee(state, task, owner)) return err(422, '결정권자는 이 업무를 열람할 수 있는 사람이어야 합니다.');
+    if (!Array.isArray(body.options) || body.options.length < 2 || body.options.length > 5) return err(422, '선택지는 2~5개여야 합니다.');
+    const options = [];
+    for (let i = 0; i < body.options.length; i++) {
+      const o = body.options[i] || {};
+      const label = txt(o.label), effect = txt(o.effect), na = txt(o.next_action);
+      if (!label || label.length > 100 || !effect || effect.length > 300 || !na || na.length > 500) return err(422, '선택지마다 이름, 영향, 선택 시 다음 조치를 적어 주세요.');
+      if (!has(state.users, o.next_owner_id) || !canSee(state, task, o.next_owner_id)) return err(422, '선택지의 다음 조치 담당자는 이 업무를 열람할 수 있는 구성원이어야 합니다.');
+      options.push({ id: String.fromCharCode(97 + i), label, effect, next_action: na, next_owner_id: o.next_owner_id });
+    }
+    const rec = Number.isInteger(body.recommended) && body.recommended >= 0 && body.recommended < options.length ? options[body.recommended].id : null;
+    task.decision = { question, why: why || '사람의 판단이 필요합니다', owner_id: owner, requested_by: uid, requested_at: now, recommended: rec, unblocks: true, options, chosen: null, chosen_at: null };
+    task.status = 'blocked'; task.blocked_reason = reason; task.next_owner_id = owner; task.next_action = '결정한다: ' + question;
+    task.handoff_from = uid; task.handed_at = now; task.handoff_kind = 'review'; task.rev += 1; task.updated_at = now;
+    state.records.push({ id: nextId(state, 'c'), task_id: task.id, author_id: uid, kind: 'note', outcome: null, body: `결정 요청: ${question}`, evidence: reason, proof: null, criteria_version: task.criteria_version, at: now });
+    logChange(state, task, `막힘: ${nameOf(state, owner)} 님에게 결정 요청`, uid, now);
+    return ok({ saved: { summary: '결정을 요청했습니다.' }, task: taskDetail(state, task, uid) });
   }
 
   function decide(state, uid, task, body, now) {
@@ -789,14 +887,16 @@
       a.reachable = !!req.body.reachable;
       return ok({ ok: true });
     }
+    if (m === 'POST' && p[0] === 'tasks' && p.length === 1) return createTask(state, uid, req.body, now);
     if (p[0] === 'tasks' && p[1]) {
       const task = has(state.tasks, p[1]) ? state.tasks[p[1]] : null;
       // 볼 수 없는 업무는 없는 업무와 똑같이 응답한다.
       if (!canSee(state, task, uid)) return err(404, '업무를 찾을 수 없습니다.');
       if (m === 'GET' && p.length === 2) return ok({ task: taskDetail(state, task, uid) });
       if (m === 'PATCH' && p.length === 2) return editTask(state, uid, task, req.body, now);
-      if (m === 'POST' && p[2] === 'records') return addRecord(state, uid, task, req.body, now);
-      if (m === 'POST' && p[2] === 'decision') return decide(state, uid, task, req.body, now);
+      if (m === 'POST' && p.length === 3 && p[2] === 'records') return addRecord(state, uid, task, req.body, now);
+      if (m === 'POST' && p.length === 3 && p[2] === 'decision') return decide(state, uid, task, req.body, now);
+      if (m === 'POST' && p.length === 3 && p[2] === 'decision-request') return requestDecision(state, uid, task, req.body, now);
     }
     return err(404, '요청한 항목을 찾을 수 없습니다.');
   }
@@ -816,10 +916,14 @@
     // 저장 요청은 요청 키가 있어야 하고, 같은 키로 다시 오면 처음 결과를 그대로 돌려준다.
     if (!req.idemKey) return err(400, '저장 요청 키가 없습니다.');
     const key = uid + ':' + String(req.idemKey);
-    const print = req.method + ' ' + path + ' ' + JSON.stringify(req.body == null ? null : req.body);
+    const print = crypto_free_hash(req.method + ' ' + path + ' ' + JSON.stringify(req.body == null ? null : req.body));
     if (has(state.idem, key)) {
       const prev = JSON.parse(state.idem[key]);
       if (prev.print !== print) return err(422, '이 요청 키는 이미 다른 저장에 쓰였습니다. 새 요청 키로 다시 보내 주세요.');
+      if (prev.task_id) { // 결과만 보관하고, 업무 내용은 지금 상태로 다시 읽는다
+        const t = state.tasks[prev.task_id];
+        return ok({ saved: prev.saved, replayed: true, task: t && canSee(state, t, uid) ? taskDetail(state, t, uid) : null });
+      }
       prev.res.body.replayed = true;
       return prev.res;
     }
@@ -832,7 +936,9 @@
       Object.assign(state, old);
       return err(500, '요청을 처리하지 못했습니다. 저장되지 않았습니다.');
     }
-    if (res.status === 200) state.idem[key] = JSON.stringify({ print, res });
+    if (res.status === 200) {
+      state.idem[key] = JSON.stringify(res.body.task ? { print, saved: res.body.saved || null, task_id: res.body.task.id } : { print, res });
+    }
     return res;
   }
 
