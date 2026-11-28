@@ -669,6 +669,7 @@
       if (purpose === 'review' && didWork(state, task, to)) return err(422, '이 업무를 맡았던 사람에게는 검수를 요청할 수 없습니다. 맡지 않은 다른 사람을 선택해 주세요.');
       ho = { to, act, purpose };
     }
+    const voids = kind === 'impl' ? stagesOf(state, task).filter((x) => x.key !== 'impl' && ['pass', 'fail'].includes(x.state)).map((x) => x.label) : [];
     const rec = { id: nextId(state, 'c'), task_id: task.id, author_id: uid, kind: kind === 'note' && ho ? 'handoff' : kind, outcome, body: text, evidence, proof, criteria_version: task.criteria_version, at: now };
     state.records.push(rec);
     task.updated_at = now; task.rev += 1;
@@ -696,12 +697,12 @@
     }
     // 사람이 알아야 할 변화만 변경 목록에 올린다. 단순 메모는 업무 안에만 남는다.
     const moved = ho && !reopened ? (ho.purpose === 'work' ? `${nameOf(state, ho.to)} 님에게 인계` : `${nameOf(state, ho.to)} 님에게 ${task.track === 'check' ? '검수' : '검증'} 요청`) : returned ? `${nameOf(state, task.assignee_id)} 님에게 결과 회신` : '';
-    const what = [stage ? `${stage.label}: ${stage[outcome]}` : '', reopened ? '완료가 풀림' : '', moved].filter(Boolean).join('. ');
+    const what = [stage ? `${stage.label}: ${stage[outcome]}` : '', voids.length ? `${voids.join(', ')} 재검증 필요` : '', reopened ? '완료가 풀림' : '', moved].filter(Boolean).join('. ');
     if (what) logChange(state, task, what, uid, now);
     const ag = state.agents.find((a) => a.id === uid && a.task_id === task.id);
     if (ag) { ag.last_result = text; ag.last_result_at = now; ag.last_polled_at = now; ag.connected = true; }
     return ok({
-      saved: { record_id: rec.id, summary: (stage ? `${stage.label} 결과가 ‘${stage[outcome]}’${ro(stage[outcome])} 기록되었습니다.` : '기록 1건이 추가되었습니다.') + (reopened ? ' 업무가 완료에서 진행 중으로 돌아갔습니다.' : '') + (returned ? ` 업무가 담당자 ${nameOf(state, task.assignee_id)} 님에게 돌아갔습니다.` : '') + (ho && !reopened ? (ho.purpose === 'work' ? ` ${nameOf(state, ho.to)} 님에게 인계했습니다. 담당자도 함께 바뀌었습니다.` : ` ${nameOf(state, ho.to)} 님에게 ${task.track === 'check' ? '검수를' : '검증을'} 요청했습니다.`) : '') },
+      saved: { record_id: rec.id, summary: (kind === 'impl' ? '구현 완료 보고가 기록되었습니다.' : stage ? `${stage.label} 결과가 ‘${stage[outcome]}’${ro(stage[outcome])} 기록되었습니다.` : '기록 1건이 추가되었습니다.') + (voids.length ? ` ${voids.join(', ')} 결과는 효력을 잃어 다시 검증해야 합니다.` : '') + (reopened ? ' 업무가 완료에서 진행 중으로 돌아갔습니다.' : '') + (returned ? ` 업무가 담당자 ${nameOf(state, task.assignee_id)} 님에게 돌아갔습니다.` : '') + (ho && !reopened ? (ho.purpose === 'work' ? ` 업무 담당자와 다음 조치 담당자가 모두 ${nameOf(state, ho.to)} 님으로 변경되었습니다.` : ` ${nameOf(state, ho.to)} 님에게 ${task.track === 'check' ? '검수를' : '검증을'} 요청했습니다.`) : '') },
       task: taskDetail(state, task, uid),
     });
   }
@@ -863,7 +864,9 @@
     task.rev += 1; task.updated_at = now;
     state.records.push({ id: nextId(state, 'c'), task_id: task.id, author_id: uid, kind: 'decision', outcome: null, body: `결정: ${opt.label}`, evidence: note, proof: null, criteria_version: task.criteria_version, at: now });
     logChange(state, task, `결정: ${opt.label}`, uid, now);
-    return ok({ saved: { summary: `결정했습니다. 다음 조치 담당자는 ${nameOf(state, task.next_owner_id)}, 다음 조치는 ‘${task.next_action}’입니다.` + (task.assignee_id !== ownerBefore ? ` 업무 담당자도 ${nameOf(state, task.assignee_id)} 님으로 바뀌었습니다.` : '') }, task: taskDetail(state, task, uid) });
+    const dch = [{ field: 'decision', label: '결정', from: '', to: opt.label }, { field: 'next_owner_id', label: '다음 조치 담당자', from: '', to: nameOf(state, task.next_owner_id) }, { field: 'next_action', label: '다음 조치', from: '', to: task.next_action }];
+    if (task.assignee_id !== ownerBefore) dch.push({ field: 'assignee_id', label: '업무 담당자', from: '', to: nameOf(state, task.assignee_id) });
+    return ok({ saved: { summary: '결정이 반영되었습니다.', changes: dch }, task: taskDetail(state, task, uid) });
   }
 
   /* ───────────── 진입점 ───────────── */
