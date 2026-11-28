@@ -1,0 +1,217 @@
+#!/usr/bin/env node
+/*
+ * thread — AI 세션이 Thread에 직접 읽고 쓰는 명령 도구. 의존성 없음(Node 22+).
+ *   THREAD_URL  서버 주소 (기본 http://127.0.0.1:8770)
+ *   THREAD_USER 기록하는 주체의 사용자 id (예: ai_claude)
+ * 코드 변경 번호와 시험 결과는 사람이나 AI가 적지 않는다. 이 도구가 저장소와 시험 명령에서 직접 읽어 붙인다.
+ */
+'use strict';
+const { execSync, spawnSync } = require('child_process');
+const crypto = require('crypto');
+
+const URL_BASE = (process.env.THREAD_URL || 'http://127.0.0.1:8770').replace(/\/+$/, '');
+const USER = process.env.THREAD_USER || '';
+const STATUS = { todo: '시작 전', doing: '진행 중', blocked: '막힘', hold: '보류', done: '완료' };
+
+const HELP = `thread — Thread에 읽고 쓰는 명령 도구
+
+읽기
+  thread inbox                         나에게 온 판단 대기·인계받은 업무
+  thread show <업무>                   업무 하나의 인계 내용, 검증 단계, 최근 기록
+  thread project <프로젝트>            요구사항과 업무 목록
+
+쓰기
+  thread new --req <요구사항> --title "…" --goal "…" --criteria "…" [--criteria "…"] --next "…" [--check]
+  thread note <업무> "내용"            메모(업무 안에만 남고 변경 목록에는 올라가지 않음)
+  thread state <업무> "진행 상황" [--next "다음 조치"] [--status doing|blocked|hold --reason "사유"]
+  thread impl <업무> "내용" [--test "시험 명령"]
+  thread verify <업무> pass|fail "내용" --evidence "근거" [--test "시험 명령"]
+  thread request-review <업무> --to <사용자> ["메모"] [--do "요청 내용"]
+  thread handoff <업무> --to <사용자> --do "인계 후 조치" ["메모"]
+  thread ask <업무> --question "…" --reason "막힘 사유" --owner <사람> --option "이름|영향|선택 시 다음 조치|담당자" … [--recommend 1]
+  thread done <업무>                   완료로 변경(제3자 검증이 통과해 있어야 함)
+
+<업무>는 업무 id 또는 제목의 일부. 여러 건이 맞으면 목록을 보여 주고 멈춘다.
+구현 보고와 검증은 커밋되지 않은 변경이 있으면 거절한다(근거가 실제 변경과 달라지기 때문). 넘기려면 --allow-dirty.`;
+
+function fail(msg, code) { console.error(msg); process.exit(code || 1); }
+
+function parse(argv) {
+  const pos = [], opt = {};
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a.startsWith('--')) {
+      const k = a.slice(2), nxt = argv[i + 1];
+      const v = nxt === undefined || nxt.startsWith('--') ? true : argv[++i];
+      if (k in opt) opt[k] = [].concat(opt[k], v); else opt[k] = v;
+    } else pos.push(a);
+  }
+  return { pos, opt };
+}
+const list = (v) => (v === undefined ? [] : [].concat(v));
+
+async function api(method, path, body, key) {
+  const headers = { 'x-thread-user': USER };
+  if (body) headers['content-type'] = 'application/json';
+  if (key) headers['idempotency-key'] = key;
+  let res;
+  try { res = await fetch(URL_BASE + '/api/' + path, { method, headers, body: body ? JSON.stringify(body) : undefined }); }
+  catch { const e = new Error('network'); e.network = true; throw e; }
+  let data = {};
+  try { data = await res.json(); } catch { /* 본문 없음 */ }
+  if (!res.ok) { const e = new Error(data.error || `요청 실패(${res.status})`); e.status = res.status; e.body = data; throw e; }
+  return data;
+}
+
+// 같은 내용의 저장은 같은 요청 키를 쓴다. 응답을 못 받고 다시 실행해도 한 건만 남는다.
+async function write(method, path, body) {
+  const stable = JSON.parse(JSON.stringify(body));
+  delete stable.rev; delete stable.criteria_version;
+  const key = 'cli-' + crypto.createHash('sha256').update(USER + method + path + JSON.stringify(stable)).digest('hex').slice(0, 32);
+  try {
+    if ((await api('GET', 'saves/' + key)).applied) { console.log('이미 반영된 내용입니다. 다시 저장하지 않았습니다.'); return null; }
+    return await api(method, path, body, key);
+  } catch (e) {
+    if (e.network) {
+      fail('서버에 연결하지 못했습니다. 반영 여부가 확인되지 않았습니다. 같은 명령을 다시 실행하면 중복 없이 처리됩니다.', 2);
+    }
+    throw e;
+  }
+}
+
+async function resolveTask(ref) {
+  if (!ref) fail('업무를 지정해 주세요.');
+  try { return (await api('GET', 'tasks/' + encodeURIComponent(ref))).task; } catch (e) { if (e.network) throw e; }
+  const found = (await api('GET', 'search?q=' + encodeURIComponent(ref))).results.filter((t) => t.title.includes(ref));
+  if (found.length === 1) return (await api('GET', 'tasks/' + found[0].id)).task;
+  if (!found.length) fail(`‘${ref}’에 해당하는 업무를 찾지 못했습니다.`);
+  fail('여러 업무가 해당합니다. 제목을 더 길게 적거나 id를 쓰세요.\n' + found.map((t) => `  ${t.title} (${t.id})`).join('\n'));
+}
+
+const sh = (cmd) => { try { return execSync(cmd, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; } };
+function gitProof(opt) {
+  const commit = sh('git rev-parse --short HEAD');
+  if (!commit) fail('git 저장소 안에서 실행해 주세요. 코드 변경 번호를 읽을 수 없습니다.');
+  if (sh('git status --porcelain') && !opt['allow-dirty']) {
+    fail('커밋되지 않은 변경이 있습니다. 코드 변경 번호가 실제 변경을 가리키지 않게 되므로 먼저 커밋해 주세요. (넘기려면 --allow-dirty)');
+  }
+  return { commit };
+}
+function runTest(cmd) {
+  console.log(`시험 실행: ${cmd}`);
+  const r = spawnSync(cmd, { shell: true, encoding: 'utf8' });
+  const out = (r.stdout || '') + (r.stderr || '');
+  let passed = null, failed = null, m;
+  if ((m = out.match(/^# pass (\d+)/m))) { passed = +m[1]; failed = +((out.match(/^# fail (\d+)/m) || [])[1] || 0); }
+  else if ((m = out.match(/(\d+) passed/))) { passed = +m[1]; failed = +((out.match(/(\d+) failed/) || [])[1] || 0); }
+  if (passed === null) {
+    console.log(`시험 건수를 읽지 못했습니다. 종료 코드 ${r.status}만 근거 설명에 적습니다.`);
+    return { counts: null, ok: r.status === 0, text: `시험 명령 ‘${cmd}’ 종료 코드 ${r.status}` };
+  }
+  console.log(`시험 ${passed + failed}건 중 ${passed}건 통과`);
+  return { counts: { test_passed: passed, test_total: passed + failed }, ok: failed === 0 && r.status === 0, text: `시험 명령 ‘${cmd}’` };
+}
+
+const who = (u) => (u ? `${u.name}(${u.team})` : '없음');
+function printTask(t) {
+  console.log(`${t.title}\n  상태 ${STATUS[t.status]} · 업무 담당자 ${who(t.assignee)} · ${t.project.name} › ${t.requirement.title}`);
+  if (t.blocked_reason) console.log(`  ${t.status === 'hold' ? '보류' : '막힘'} 사유: ${t.blocked_reason}`);
+  if (t.status !== 'done') console.log(`  다음 조치: ${t.next_action} — ${who(t.next_owner)}`);
+  console.log(`  (id ${t.id})`);
+}
+
+const CMD = {
+  async inbox() {
+    const h = await api('GET', 'home');
+    console.log(`${h.me.name}(${h.me.team})의 처리할 업무 ${h.decisions.length + h.handoffs.length}건`);
+    if (h.decisions.length) { console.log('\n판단 대기'); h.decisions.forEach((t) => console.log(`- ${t.question}\n    업무: ${t.title} (id ${t.id})`)); }
+    if (h.handoffs.length) { console.log('\n인계받은 업무'); h.handoffs.forEach((t) => console.log(`- ${t.title}\n    다음 조치: ${t.next_action}\n    상태 ${STATUS[t.status]}${t.handoff_from ? ` · ${who(t.handoff_from)}에게서 옴` : ''} (id ${t.id})`)); }
+  },
+  async show({ pos }) {
+    const t = await resolveTask(pos[0]);
+    printTask(t);
+    console.log(`\n목표: ${t.goal}\n진행 상황: ${t.current_state}\n완료 조건(현행 기준 ${t.criteria_version}차):`);
+    t.done_criteria.forEach((c) => console.log(`  - ${c}`));
+    if (t.rationale.length) { console.log('판단 근거:'); t.rationale.forEach((r) => console.log(`  - ${r.text}`)); }
+    console.log('검증 단계:');
+    t.stages.forEach((s) => console.log(`  - ${s.label}: ${s.text}${s.previous ? ` (${s.previous.void_reason ? '종전 결과는 효력 없음' : `종전 기준 ${s.previous.version}차에서는 ${s.previous.text}`})` : ''}`));
+    if (t.decision && !t.decision.chosen) console.log(`결정 대기: ${t.decision.question} — 결정권자 ${who(t.decision.owner)}`);
+    console.log('최근 기록:');
+    t.records.slice(0, 5).forEach((r) => console.log(`  - [${r.kind_label}] ${r.body.split('\n')[0]} — ${who(r.author)}`));
+  },
+  async project({ pos }) {
+    const p = await api('GET', 'projects/' + encodeURIComponent(pos[0] || ''));
+    console.log(`${p.name}: 요구사항 ${p.progress.total}개 중 ${p.progress.done}개 완료\n목표: ${p.goal}`);
+    p.milestones.forEach((m) => { console.log(`\n${m.title}`); m.requirements.forEach((r) => { console.log(`  [${STATUS[r.status]}] ${r.title} (요구사항 id ${r.id})`); r.tasks.forEach((t) => console.log(`      - [${STATUS[t.status]}] ${t.title} (id ${t.id})`)); }); });
+  },
+  async new({ opt }) {
+    const out = await write('POST', 'tasks', { requirement_id: opt.req, title: opt.title, goal: opt.goal, done_criteria: list(opt.criteria), next_action: opt.next, track: opt.check ? 'check' : 'build' });
+    if (out) { console.log('업무를 등록했습니다.'); printTask(out.task); }
+  },
+  async note({ pos }) {
+    const t = await resolveTask(pos[0]);
+    if (await write('POST', `tasks/${t.id}/records`, { kind: 'note', body: pos[1] })) console.log(`메모를 남겼습니다: ${t.title}`);
+  },
+  async state({ pos, opt }) {
+    const t = await resolveTask(pos[0]);
+    const fields = { current_state: pos[1] };
+    if (opt.next) fields.next_action = opt.next;
+    if (opt.status) { fields.status = opt.status; if (opt.reason) fields.blocked_reason = opt.reason; }
+    const out = await write('PATCH', `tasks/${t.id}`, { rev: t.rev, fields });
+    if (out) console.log(`${out.saved.summary} ${t.title}`);
+  },
+  async impl({ pos, opt }) {
+    const t = await resolveTask(pos[0]);
+    const proof = gitProof(opt);
+    let evidence = opt.evidence || '';
+    if (opt.test) { const r = runTest(opt.test); if (!r.ok) fail('시험이 모두 통과하지 않았습니다. 구현 완료 보고를 남기지 않았습니다.'); Object.assign(proof, r.counts || {}); evidence = evidence || r.text; }
+    const out = await write('POST', `tasks/${t.id}/records`, { kind: 'impl', body: pos[1], evidence, proof, criteria_version: t.criteria_version });
+    if (out) console.log(`구현 완료 보고를 남겼습니다: ${t.title} (코드 변경 ${proof.commit})`);
+  },
+  async verify({ pos, opt }) {
+    const t = await resolveTask(pos[0]);
+    if (!['pass', 'fail'].includes(pos[1])) fail('결과를 pass 또는 fail로 적어 주세요.');
+    const proof = gitProof(opt);
+    let evidence = opt.evidence || '';
+    if (opt.test) {
+      const r = runTest(opt.test);
+      if (pos[1] === 'pass' && !r.ok) fail('시험이 모두 통과하지 않았는데 통과로 남길 수 없습니다. fail로 남겨 주세요.');
+      Object.assign(proof, r.counts || {}); evidence = evidence || r.text;
+    }
+    const out = await write('POST', `tasks/${t.id}/records`, { kind: 'func', outcome: pos[1], body: pos[2], evidence, proof, criteria_version: t.criteria_version });
+    if (out) console.log(`${out.saved.summary} ${t.title}`);
+  },
+  async 'request-review'({ pos, opt }) {
+    const t = await resolveTask(pos[0]);
+    const label = (t.stages.find((s) => s.key === 'func') || {}).label || '제3자 검수';
+    const out = await write('POST', `tasks/${t.id}/records`, { kind: 'note', body: pos[1] || `${label}을 요청한다.`, rev: t.rev, handoff: { next_owner_id: opt.to, next_action: opt.do || '결과를 검증하고 검증 결과를 기록한다', purpose: 'review' } });
+    if (out) console.log(`${out.saved.summary} ${t.title}`);
+  },
+  async handoff({ pos, opt }) {
+    const t = await resolveTask(pos[0]);
+    const out = await write('POST', `tasks/${t.id}/records`, { kind: 'note', body: pos[1] || '업무를 인계한다.', rev: t.rev, handoff: { next_owner_id: opt.to, next_action: opt.do, purpose: 'work' } });
+    if (out) console.log(`${out.saved.summary} ${t.title}`);
+  },
+  async ask({ pos, opt }) {
+    const t = await resolveTask(pos[0]);
+    const options = list(opt.option).map((o) => { const [label, effect, next_action, next_owner_id] = String(o).split('|').map((x) => x.trim()); return { label, effect, next_action, next_owner_id }; });
+    const out = await write('POST', `tasks/${t.id}/decision-request`, { rev: t.rev, question: opt.question, reason: opt.reason, why: opt.why || '', owner_id: opt.owner, options, recommended: opt.recommend ? Number(opt.recommend) - 1 : null });
+    if (out) console.log(`${out.saved.summary} ${t.title} — 결정권자 ${who(out.task.decision.owner)}`);
+  },
+  async done({ pos }) {
+    const t = await resolveTask(pos[0]);
+    const out = await write('PATCH', `tasks/${t.id}`, { rev: t.rev, fields: { status: 'done' } });
+    if (out) console.log(`완료로 변경했습니다: ${t.title}`);
+  },
+};
+
+(async () => {
+  const [cmd, ...rest] = process.argv.slice(2);
+  if (!cmd || cmd === 'help' || cmd === '--help') return console.log(HELP);
+  if (!CMD[cmd]) fail(`알 수 없는 명령입니다: ${cmd}\n\n${HELP}`);
+  if (!USER) fail('THREAD_USER에 기록하는 주체의 사용자 id를 지정해 주세요. 예: THREAD_USER=ai_claude');
+  try { await CMD[cmd](parse(rest)); } catch (e) {
+    if (e.network) fail(`Thread 서버(${URL_BASE})에 연결하지 못했습니다.`, 2);
+    fail(e.message);
+  }
+})();
