@@ -243,6 +243,8 @@
         { id: 'r20', title: '완료·통과 뒤에 실패 기록이 들어오면 재확인 대상으로 알린다', own_status: 'hold', note: '조사 메모에서 나온 요구사항. 지금은 완료 조건이 바뀔 때만 종전 기준으로 내려간다' },
         { id: 'r22x', title: 'AI 세션이 끝나거나 압축되기 전에 인계 기록을 자동으로 남긴다', own_status: 'hold', note: '조사 메모에서 나온 요구사항. 스킬 허브와 함께 검토' },
         { id: 'r23x', title: '열람 제한이 없는 업무를 저장소의 읽기 전용 파일로 내보낸다', own_status: 'hold', note: '저장은 서버에 둔다. 열람 권한을 파일로는 지킬 수 없기 때문' },
+        { id: 'r24x', title: '업무마다 이번에 하지 않는 일을 적는 칸을 둔다', own_status: 'hold', note: '유사 도구 조사에서 나온 요구사항. 범위가 임의로 넓어지는 것을 막는다' },
+        { id: 'r25x', title: '검증 기록에 화면 사진을 근거로 붙인다', own_status: 'hold', note: '유사 도구 조사에서 나온 요구사항. 지금은 글과 코드 변경 번호·시험 결과만 근거로 남는다' },
         { id: 'r16', title: '테마를 바꾼다(캐릭터 테마 포함)', own_status: 'hold', note: '캐릭터 형태가 배경과 화면 구성에 녹아야 하고 업무 정보의 가독성을 해치지 않아야 한다' },
       ],
     });
@@ -264,6 +266,10 @@
         { id: 'm33', title: '사람이 따라갈 수 있게 보고한다', requirements: [
           { id: 'r36', title: 'Claude Code 스킬이 언제 무엇을 기록할지 안내하고, 보고에서는 업무를 번호가 아닌 제목으로 부른다' },
           { id: 'r37', title: '자잘한 메모는 업무 안에만 남기고, 사람이 알아야 할 변화만 변경 목록에 올린다' },
+        ] },
+        { id: 'm34', title: '이미 하던 작업을 이어 온다', requirements: [
+          { id: 'r43', title: '기존 Claude Code 세션의 작업 내역을 읽어 업무와 기록으로 가져온다' },
+          { id: 'r44', title: '검증 기록에 검증자가 실제로 본 코드 변경 번호를 남겨 구현 보고와 대조한다' },
         ] },
       ],
       later: [
@@ -400,6 +406,7 @@
   const evidenceLevel = (r) => (proofView(r.proof) ? 'checkable' : r.evidence ? 'stated' : 'none');
 
   // 만드는 업무는 네 단계를 모두 쓴다. 전달·조율 같은 업무는 다른 사람의 확인 한 단계만 쓴다.
+  const eulCore = (w) => { const c = w.charCodeAt(w.length - 1); return c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 ? '을' : '를'; };
   const stageDefs = (task) => (task.track === 'check' ? [Object.assign({}, STAGES[1], { label: '제3자 검수', pass: '검수 통과', fail: '반려', none: '미실시' })] : STAGES);
   const kindLabel = (task, kind) => { const d = stageDefs(task).find((x) => x.key === kind); return d ? (kind === 'impl' ? KINDS.impl : d.label) : KINDS[kind]; };
   // 이 업무를 맡아 한 사람들: 지금 담당자, 예전 담당자, 구현 완료를 보고한 사람. 이들은 제3자 검증·검수를 남길 수 없다.
@@ -430,10 +437,10 @@
       if (why) { prev = cur; cur = null; }
       const st = cur ? cur.outcome : why ? 'redo' : 'none';
       const redoText = task.track === 'check' ? '재검수 필요' : '재검증 필요';
-      const asked = s.key === 'func' && st !== 'pass' && st !== 'fail' && task.handoff_kind === 'review' && task.next_owner_id && task.next_owner_id !== task.assignee_id && task.status !== 'done';
+      const asked = s.key === 'func' && st !== 'pass' && task.handoff_kind === 'review' && task.next_owner_id && task.next_owner_id !== task.assignee_id && task.status !== 'done';
       return {
         requested_to: asked ? pubUser(state, task.next_owner_id) : null,
-        key: s.key, label: s.label, state: st, text: st === 'redo' ? redoText : asked ? '요청됨' : s[st],
+        key: s.key, label: s.label, state: st, text: st === 'redo' ? redoText : asked && st === 'none' ? '요청됨' : s[st],
         current: cur ? { record_id: cur.id, summary: cur.body.split(/(?<=[.。!?])\s/)[0].slice(0, 120), at: cur.at, by: pubUser(state, cur.author_id), evidence: cur.evidence, proof: proofView(cur.proof), evidence_level: evidenceLevel(cur) } : null,
         previous: prev ? { record_id: prev.id, at: prev.at, version: prev.criteria_version, text: s[prev.outcome], outcome: prev.outcome, void_reason: why } : null,
       };
@@ -612,7 +619,13 @@
   }
 
   /* ───────────── 변경 ───────────── */
-  const nextId = (state, prefix) => prefix + (++state.seq);
+  // 번호는 하나의 일련번호를 쓰되, 이미 있는 id(처음부터 들어 있던 업무·기록 포함)와는 겹치지 않게 건너뛴다.
+  const nextId = (state, prefix) => {
+    for (;;) {
+      const id = prefix + (++state.seq);
+      if (prefix === 't' ? !has(state.tasks, id) : prefix === 'c' ? !state.records.some((r) => r.id === id) : true) return id;
+    }
+  };
   function logChange(state, task, text, actor, now) {
     state.changes.push({ id: nextId(state, 'g'), project_id: task.project_id, task_id: task.id, text, actor_id: actor, at: now });
   }
@@ -847,7 +860,7 @@
     const rec = Number.isInteger(body.recommended) && body.recommended >= 0 && body.recommended < options.length ? options[body.recommended].id : null;
     task.decision = { question, why: why || '사람의 판단이 필요합니다', owner_id: owner, requested_by: uid, requested_at: now, recommended: rec, unblocks: true, options, chosen: null, chosen_at: null };
     task.status = 'blocked'; task.blocked_reason = reason; task.next_owner_id = owner; task.next_action = '결정한다: ' + question;
-    task.handoff_from = uid; task.handed_at = now; task.handoff_kind = 'review'; task.rev += 1; task.updated_at = now;
+    task.handoff_from = uid; task.handed_at = now; task.handoff_kind = 'decision'; task.rev += 1; task.updated_at = now;
     state.records.push({ id: nextId(state, 'c'), task_id: task.id, author_id: uid, kind: 'note', outcome: null, body: `결정 요청: ${question}`, evidence: reason, proof: null, criteria_version: task.criteria_version, at: now });
     logChange(state, task, `막힘: ${nameOf(state, owner)} 님에게 결정 요청`, uid, now);
     return ok({ saved: { summary: '결정을 요청했습니다.' }, task: taskDetail(state, task, uid) });
@@ -899,7 +912,7 @@
       const t = prev.task_id && has(state.tasks, prev.task_id) ? state.tasks[prev.task_id] : null;
       const rid = prev.saved && prev.saved.record_id;
       const rec = t && rid && canSee(state, t, uid) ? taskDetail(state, t, uid).records.find((r) => r.id === rid) : null;
-      return ok({ applied: true, summary: (prev.saved && prev.saved.summary) || '', voided: !!(rec && rec.void), task_rev: t && canSee(state, t, uid) ? t.rev : null });
+      return ok({ applied: true, summary: (prev.saved && prev.saved.summary) || '', voided: !!(rec && rec.void), changed_since: !!prev.task_id && (!t || t.rev !== prev.rev_after), task_rev: t && canSee(state, t, uid) ? t.rev : null });
     }
     if (m === 'GET' && p[0] === 'projects' && p.length === 2) return projectView(state, uid, p[1]);
     if (m === 'GET' && p[0] === 'search') return search(state, uid, req.query && req.query.q);
@@ -935,6 +948,14 @@
             res.body.saved.voided = lost;
             res.body.saved.summary = (res.body.saved.summary || '') + ` ${lost.join(', ')} 결과는 효력을 잃으며, 재검증이 필요합니다.`;
             if (res.body.saved.changes) res.body.saved.changes.push({ field: 'voided', label: lost.join(', '), from: '', to: '효력 없음 · 재검증 필요' });
+            // 통과를 근거로 써 둔 다음 조치는 그 통과가 효력을 잃으면 함께 바꾼다.
+            if (/통과를 확인하고 업무를 완료 처리한다$/.test(task.next_action) && task.status !== 'done') {
+              const na = `${lost[0]}${eulCore(lost[0])} 다시 요청한다`;
+              if (res.body.saved.changes) res.body.saved.changes.push({ field: 'next_action', label: '다음 조치', from: task.next_action, to: na });
+              res.body.saved.summary += ` 다음 조치는 ‘${na}’로 변경되었습니다.`;
+              task.next_action = na;
+              if (task.handoff_kind === 'result') { task.handoff_kind = 'void'; task.handoff_from = uid; task.handed_at = now; }
+            }
             logChange(state, task, `${lost.join(', ')} 재검증 필요`, uid, now);
             res.body.task = taskDetail(state, task, uid);
           }
@@ -967,7 +988,7 @@
       if (prev.print !== print) return err(422, '이 요청 키는 이미 다른 저장에 쓰였습니다. 새 요청 키로 다시 보내 주세요.');
       if (prev.task_id) { // 결과만 보관하고, 업무 내용은 지금 상태로 다시 읽는다
         const t = state.tasks[prev.task_id];
-        return ok({ saved: prev.saved, replayed: true, task: t && canSee(state, t, uid) ? taskDetail(state, t, uid) : null });
+        return ok({ saved: prev.saved, replayed: true, changed_since: !t || t.rev !== prev.rev_after, task: t && canSee(state, t, uid) ? taskDetail(state, t, uid) : null });
       }
       prev.res.body.replayed = true;
       return prev.res;
@@ -982,7 +1003,7 @@
       return err(500, '요청을 처리하지 못했습니다. 저장되지 않았습니다.');
     }
     if (res.status === 200) {
-      state.idem[key] = JSON.stringify(res.body.task ? { print, saved: res.body.saved || null, task_id: res.body.task.id } : { print, res });
+      state.idem[key] = JSON.stringify(res.body.task ? { print, saved: res.body.saved || null, task_id: res.body.task.id, rev_after: res.body.task.rev } : { print, res });
     }
     return res;
   }

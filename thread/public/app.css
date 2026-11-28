@@ -437,3 +437,4 @@ a.ul { text-decoration: underline; text-decoration-color: var(--edge); text-unde
 .next-box .btn:not(.dark) { background: transparent; color: var(--mark-ink); border-color: var(--mark-ink); }
 .btn .sub { opacity: 1; color: var(--ink-2); } .btn:hover .sub { color: inherit; }
 .fbtn.zero { border-style: dashed; }
+.note.err { color: var(--blocked); background: var(--blocked-bg); }

@@ -35,6 +35,9 @@ const HELP = `thread — Thread에 읽고 쓰는 명령 도구
   thread handoff <업무> --to <사용자> --do "인계 후 조치" ["메모"]
   thread ask <업무> --question "…" --reason "막힘 사유" --owner <사람> --option "이름|영향|선택 시 다음 조치|담당자" … [--recommend 1]
   thread done <업무>                   완료로 변경(제3자 검증이 통과해 있어야 함)
+  thread import <세션 파일> --req <요구사항> [--title "…"] [--criteria "…"] [--confirm]
+                                       기존 Claude Code 세션(.jsonl)의 작업을 업무 한 건으로 가져온다.
+                                       --confirm 없이는 가져올 내용만 보여 주고 저장하지 않는다.
 
 <업무>는 업무 id 또는 제목의 일부, <프로젝트>는 id 또는 이름, <사용자>는 id 또는 이름("김지수(재무팀)"처럼 소속을 붙일 수 있음).
 여러 건이 맞으면 후보를 보여 주고 멈춘다. 추측해서 고르지 않는다.
@@ -69,6 +72,8 @@ async function api(method, path, body, key) {
   catch { const e = new Error('network'); e.network = true; throw e; }
   let data = {};
   try { data = await res.json(); } catch { /* 본문 없음 */ }
+  // 중간 서버가 대신 답한 5xx(본문에 Thread의 오류 문장이 없음)는 응답을 받지 못한 것으로 다룬다. 반영 여부를 모른다.
+  if (res.status >= 500 && !data.error) { const e = new Error('network'); e.network = true; throw e; }
   if (!res.ok) { const e = new Error(data.error || `요청 실패(${res.status})`); e.status = res.status; e.body = data; throw e; }
   return data;
 }
@@ -96,7 +101,7 @@ async function write(method, apiPath, body, task) {
         delete pending[sig]; writePending(pending);
         console.log(`지난번 실행(응답을 받지 못함)은 반영되어 있었습니다. 이번에는 다시 저장하지 않았습니다.${r.summary ? '\n  당시 결과: ' + r.summary : ''}`);
         if (r.voided) console.log('  그 뒤 이 결과는 효력을 잃었습니다. thread show로 현재 상태를 확인해 주세요.');
-        else if (task && r.task_rev !== null && r.task_rev !== prev.rev + 1) console.log('  그 뒤 업무가 바뀌었습니다. thread show로 현재 상태를 확인하고, 같은 내용을 새로 저장하려면 --again을 붙여 다시 실행해 주세요.');
+        else if (r.changed_since) console.log('  그 뒤 업무가 바뀌었습니다. thread show로 현재 상태를 확인하고, 같은 내용을 새로 저장하려면 --again을 붙여 다시 실행해 주세요.');
         return null;
       }
     }
@@ -112,6 +117,55 @@ async function write(method, apiPath, body, task) {
     if (prev) { delete pending[sig]; writePending(pending); }
     throw e;
   }
+}
+
+// 기존 Claude Code 세션 파일에서 사람이 요청한 것, 바뀐 파일, 마지막 보고를 뽑는다. 해석하지 않고 적힌 것만 옮긴다.
+function readSession(file) {
+  let raw; try { raw = fs.readFileSync(file, 'utf8'); } catch { fail(`세션 파일을 읽지 못했습니다: ${file}`); }
+  const one = (x, n) => { const v = String(x).replace(/\s+/g, ' ').trim(); return v.length > n ? v.slice(0, n - 1) + '…' : v; };
+  const s = { title: '', requests: [], files: [], commits: [], last: '', first: '', lastAt: '', branch: '', cwd: '', lines: 0 };
+  for (const line of raw.split('\n')) {
+    if (!line.trim()) continue;
+    let o; try { o = JSON.parse(line); } catch { continue; }
+    s.lines++;
+    if (o.type === 'ai-title' && o.aiTitle) s.title = String(o.aiTitle);
+    if (o.isSidechain || !o.message) continue;
+    if (o.timestamp) { if (!s.first) s.first = o.timestamp; s.lastAt = o.timestamp; }
+    if (o.gitBranch) s.branch = o.gitBranch;
+    if (o.cwd && !s.cwd) s.cwd = o.cwd;
+    const c = o.message.content;
+    const parts = typeof c === 'string' ? [{ type: 'text', text: c }] : Array.isArray(c) ? c : [];
+    for (const part of parts) {
+      if (o.type === 'user' && part.type === 'text' && !o.isMeta) {
+        const t = String(part.text || '').trim();
+        // 사람이 친 말만. 시스템이 끼워 넣은 알림·요약·명령 출력은 뺀다.
+        if (t && !t.startsWith('<') && !t.startsWith('[') && !t.startsWith('This session is being continued') && !t.startsWith('Caveat:')) s.requests.push(one(t, 140));
+      }
+      if (o.type === 'user' && part.type === 'tool_result') {
+        const t = typeof part.content === 'string' ? part.content : Array.isArray(part.content) ? part.content.map((x) => x.text || '').join('\n') : '';
+        for (const m of t.matchAll(/^\[[^\]\s]+(?: \([^)]*\))? ([0-9a-f]{7,12})\] /gm)) if (!s.commits.includes(m[1])) s.commits.push(m[1]);
+      }
+      if (o.type === 'assistant' && part.type === 'tool_use' && part.input && typeof part.input.file_path === 'string' && /^(Edit|Write|NotebookEdit)$/.test(part.name)) {
+        const f = s.cwd && part.input.file_path.startsWith(s.cwd + '/') ? part.input.file_path.slice(s.cwd.length + 1) : part.input.file_path;
+        if (!s.files.includes(f)) s.files.push(f);
+      }
+      if (o.type === 'assistant' && part.type === 'text' && String(part.text || '').trim()) s.last = String(part.text).trim();
+    }
+  }
+  if (!s.lines || (!s.requests.length && !s.last)) fail('Claude Code 세션 파일로 읽히지 않습니다. 사람이 요청한 내용과 AI의 보고를 찾지 못했습니다.');
+  return s;
+}
+function importBody(s, file) {
+  const day = (x) => (x ? x.slice(0, 10) : '?');
+  const L = [`기존 Claude Code 세션에서 가져옴 — ${path.basename(file)} (${day(s.first)}~${day(s.lastAt)}${s.branch ? `, 브랜치 ${s.branch}` : ''})`,
+    '세션에 적힌 내용을 옮긴 것이며 확인된 결과가 아니다. 검증 단계는 채우지 않았다.', ''];
+  L.push(`사람이 요청한 것 ${s.requests.length}건${s.requests.length > 8 ? '(처음 3건과 마지막 5건)' : ''}`);
+  (s.requests.length > 8 ? s.requests.slice(0, 3).concat(s.requests.slice(-5)) : s.requests).forEach((r) => L.push(`- ${r}`));
+  if (s.files.length) L.push('', `바뀐 파일 ${s.files.length}개: ${s.files.slice(0, 12).join(', ')}${s.files.length > 12 ? ' 외' : ''}`);
+  if (s.commits.length) L.push(`세션에 보인 코드 변경 번호: ${s.commits.slice(-8).join(', ')}`);
+  let body = L.join('\n');
+  if (s.last) { const room = 1950 - body.length - 20; if (room > 80) body += '\n\nAI의 마지막 보고\n' + (s.last.length > room ? s.last.slice(0, room - 1) + '…' : s.last); }
+  return body.slice(0, 2000);
 }
 
 // 이름으로 찾기. 여러 건이 맞으면 후보를 보여 주고 멈춘다.
@@ -272,6 +326,30 @@ const CMD = {
     for (const o of list(opt.option)) { const [label, effect, next_action, owner] = String(o).split('|').map((x) => x.trim()); options.push({ label, effect, next_action, next_owner_id: await resolveUser(owner, t.members, '선택지의 다음 조치 담당자') }); }
     const out = await write('POST', `tasks/${t.id}/decision-request`, { rev: t.rev, question: opt.question, reason: opt.reason, why: opt.why || '', owner_id: await resolveUser(opt.owner, t.members.filter((u) => u.kind === 'human'), '결정권자'), options, recommended: opt.recommend ? Number(opt.recommend) - 1 : null }, t);
     if (out) console.log(`${out.saved.summary} ${t.title} — 결정권자 ${who(out.task.decision.owner)}`);
+  },
+  async import({ pos, opt }) {
+    if (!pos[0]) fail('가져올 세션 파일을 지정해 주세요. 예: thread import ~/.claude/projects/<폴더>/<세션>.jsonl --req <요구사항 id>');
+    if (typeof opt.req !== 'string') fail('어느 요구사항 아래에 둘지 --req로 지정해 주세요. 요구사항 id는 thread project <프로젝트>로 확인합니다.');
+    const s = readSession(pos[0]);
+    const clip = (x, n) => (x.length > n ? x.slice(0, n - 1) + '…' : x);
+    const title = clip(typeof opt.title === 'string' ? opt.title : (s.title || s.requests[0] || path.basename(pos[0])), 200);
+    const criteria = list(opt.criteria).filter((x) => typeof x === 'string');
+    const task = { requirement_id: opt.req, title, goal: clip(s.requests[0] || title, 500),
+      done_criteria: criteria.length ? criteria : ['세션에서 요청한 내용이 끝났는지 사람이 확인했다'],
+      next_action: '가져온 기록을 읽고 완료 조건과 남은 일을 정한다', track: 'build' };
+    const body = importBody(s, pos[0]);
+    if (!opt.confirm) {
+      console.log(`가져올 내용(아직 저장하지 않았습니다)\n\n업무 제목: ${task.title}\n목표: ${task.goal}\n완료 조건:`);
+      task.done_criteria.forEach((c) => console.log(`  - ${c}`));
+      console.log(`다음 조치: ${task.next_action}\n상태: 시작 전 · 검증 단계는 모두 미실시로 둠\n\n메모로 남길 내용(서술 근거)\n${body.split('\n').map((l) => '  ' + l).join('\n')}`);
+      if (!criteria.length) console.log('\n완료 조건을 직접 정하려면 --criteria "…"를 붙여 주세요. 제목은 --title "…"로 바꿉니다.');
+      console.log('\n이대로 저장하려면 같은 명령에 --confirm을 붙여 다시 실행해 주세요.');
+      return;
+    }
+    const out = await write('POST', 'tasks', task);
+    const t = out ? out.task : await resolveTask(task.title);
+    if (out) console.log(`업무를 등록했습니다: ${t.title} (id ${t.id})`);
+    if (await write('POST', `tasks/${t.id}/records`, { kind: 'note', body }, t)) console.log('세션 내용을 메모로 남겼습니다. 검증 단계는 채우지 않았습니다.');
   },
   async done({ pos }) {
     const t = await resolveTask(pos[0]);

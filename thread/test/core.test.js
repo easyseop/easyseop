@@ -474,3 +474,55 @@ test('끊긴 저장의 반영 여부를 물으면 그 결과가 아직 유효한
   const q = get(s, 'u_jisu1', 'saves/k').body;
   assert.equal(q.applied, true); assert.equal(q.voided, true);
 });
+
+test('통과가 효력을 잃으면 그 통과를 근거로 쓴 다음 조치도 재요청으로 바뀐다', () => {
+  const s = mk();
+  send(s, 'u_dev', 'POST', 'tasks/t6/records', { kind: 'impl', body: '구현', criteria_version: 1 }, 'a');
+  const p = send(s, 'u_jisu1', 'POST', 'tasks/t6/records', { kind: 'func', outcome: 'pass', body: '확인', evidence: 'x', criteria_version: 1 }, 'b');
+  assert.match(p.body.task.next_action, /완료 처리한다$/);
+  const r = send(s, 'u_dev', 'POST', 'tasks/t6/records', { kind: 'impl', body: '다시', criteria_version: 1 }, 'c');
+  assert.equal(r.body.task.next_action, '제3자 기능 검증을 다시 요청한다');
+  assert.match(r.body.saved.summary, /다시 요청한다/);
+  assert.notEqual(r.body.task.handoff_kind, 'result');
+});
+
+test('실패 뒤 다시 검증을 요청하면 단계에 요청받은 사람이 보인다', () => {
+  const s = mk();
+  send(s, 'u_dev', 'POST', 'tasks/t6/records', { kind: 'impl', body: '구현', criteria_version: 1 }, 'a');
+  send(s, 'u_jisu1', 'POST', 'tasks/t6/records', { kind: 'func', outcome: 'fail', body: '안 됨', evidence: 'x', criteria_version: 1 }, 'b');
+  const t = get(s, 'u_dev', 'tasks/t6').body.task;
+  const r = send(s, t.next_owner.id, 'POST', 'tasks/t6/records', { kind: 'note', body: '보완함', rev: t.rev, handoff: { purpose: 'review', next_owner_id: 'u_jisu1', next_action: '다시 확인' } }, 'c');
+  const f = r.body.task.stages.find((x) => x.key === 'func');
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(f.state, 'fail'); assert.equal(f.requested_to.id, 'u_jisu1');
+});
+
+test('새 업무·기록의 id는 이미 있는 id와 겹치지 않는다', () => {
+  const s = mk();
+  const before = JSON.stringify(s.tasks.t180);
+  s.seq = 179;
+  const r = send(s, 'ai_claude', 'POST', 'tasks', { requirement_id: 'r31', title: '새 업무', goal: 'g', done_criteria: ['c'], next_action: 'n' }, 'a');
+  assert.equal(r.status, 200); assert.notEqual(r.body.task.id, 't180');
+  assert.equal(JSON.stringify(s.tasks.t180), before);
+  assert.equal(new Set(s.records.map((x) => x.id)).size, s.records.length);
+});
+
+test('끊긴 저장을 다시 보내거나 반영 여부를 물으면, 그 뒤 업무가 바뀌었는지도 함께 답한다', () => {
+  const s = mk();
+  const body = { rev: s.tasks.t6.rev, fields: { status: 'blocked', blocked_reason: '자료 없음' } };
+  send(s, 'u_dev', 'PATCH', 'tasks/t6', body, 'k');
+  assert.equal(send(s, 'u_dev', 'PATCH', 'tasks/t6', body, 'k').body.changed_since, false);
+  assert.equal(get(s, 'u_dev', 'saves/k').body.changed_since, false);
+  send(s, 'u_me', 'PATCH', 'tasks/t6', { rev: s.tasks.t6.rev, fields: { status: 'doing' } }, 'm');
+  assert.equal(send(s, 'u_dev', 'PATCH', 'tasks/t6', body, 'k').body.changed_since, true);
+  assert.equal(get(s, 'u_dev', 'saves/k').body.changed_since, true);
+});
+
+test('결정을 요청해도 제3자 검증 단계는 요청됨으로 바뀌지 않는다', () => {
+  const s = mk();
+  const r = send(s, 'u_dev', 'POST', 'tasks/t6/decision-request', { rev: s.tasks.t6.rev, question: '어느 쪽?', reason: '정해지지 않음', owner_id: 'u_me',
+    options: [{ label: 'A', effect: 'a', next_action: 'x', next_owner_id: 'u_dev' }, { label: 'B', effect: 'b', next_action: 'y', next_owner_id: 'u_dev' }] }, 'a');
+  assert.equal(r.status, 200, JSON.stringify(r.body).slice(0, 200));
+  const f = r.body.task.stages.find((x) => x.key === 'func');
+  assert.equal(f.requested_to, null); assert.equal(f.text, '미실시');
+});
