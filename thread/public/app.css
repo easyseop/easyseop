@@ -407,3 +407,13 @@ a.ul { text-decoration: underline; text-decoration-color: var(--edge); text-unde
 .found { background: var(--mark-soft); border-radius: 4px; padding: 0 2px; }
 .av.ai { font-size: 10px; }
 .sg.sg-none { border-color: var(--edge); }
+
+/* 디자인 검토 5차 반영 */
+.reason-box.hold { background: var(--hold-bg); color: var(--hold); }
+.will .fact, .decision .fact { grid-template-columns: 124px minmax(0, 1fr); } .diff tbody th { width: 140px; }
+.item:hover, .proj:hover { border-color: var(--edge); }
+.sg.rest .sg-top b::before { content: none; } .sg.rest .sg-top b { font-weight: 600; color: var(--ink-2); }
+.radio.off { color: var(--ink-3); }
+.form fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; } .form fieldset legend { width: 100%; } .form fieldset .note { flex: 1 1 100%; }
+.ctx { margin: -6px 0 12px; }
+.btn.primary:disabled { white-space: normal; }

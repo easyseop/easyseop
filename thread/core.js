@@ -414,6 +414,7 @@
     const r = state.records.filter((x) => x.task_id === task.id && x.kind === 'impl' && x.criteria_version === task.criteria_version).sort((a, b) => (a.at < b.at ? 1 : -1))[0];
     return r ? r.id : null;
   };
+  const lastImplAt = (state, task) => state.records.filter((x) => x.task_id === task.id && x.kind === 'impl' && x.criteria_version === task.criteria_version).map((x) => x.at).sort().pop() || '';
   function stagesOf(state, task) {
     const recs = state.records.filter((r) => r.task_id === task.id);
     const lastImpl = recs.filter((r) => r.kind === 'impl' && r.criteria_version === task.criteria_version).map((r) => r.at).sort().pop() || '';
@@ -481,6 +482,8 @@
       } : null,
       stages: stagesOf(state, t),
       records: state.records.filter((r) => r.task_id === t.id).sort((a, b) => (a.at < b.at ? 1 : -1)).map((r) => ({
+        void: r.criteria_version === t.criteria_version && ['func', 'field', 'deploy'].includes(r.kind) && stageDefs(t).some((x) => x.key === r.kind)
+          && ((lastImplAt(state, t) && r.at < lastImplAt(state, t)) || (r.kind === 'func' && didWork(state, t, r.author_id))),
         id: r.id, kind: r.kind, kind_label: kindLabel(t, r.kind), is_stage: stageDefs(t).some((x) => x.key === r.kind), outcome: r.outcome, body: r.body, evidence: r.evidence, proof: proofView(r.proof), evidence_level: evidenceLevel(r),
         criteria_version: r.criteria_version, is_current_criteria: r.criteria_version === t.criteria_version,
         at: r.at, author: pubUser(state, r.author_id),
@@ -677,7 +680,7 @@
       task.status = 'doing'; task.next_owner_id = task.assignee_id;
       task.next_action = kind === 'impl' ? '다시 구현한 내용의 검증을 요청한다' : `${stage.label} 실패 원인을 확인하고 고친 뒤 다시 검증을 요청한다`;
       task.current_state = kind === 'impl' ? '완료 후 구현이 다시 보고되어 다시 열렸다. 이전 검증 결과는 효력이 없다.' : `완료 후 ${stage.label}에서 실패해 다시 열렸다.`;
-      task.handoff_from = uid; task.handed_at = now;
+      task.handoff_from = uid; task.handed_at = now; task.handoff_kind = 'reopen';
     }
     let returned = false;
     if (!ho && !reopened && kind === 'func' && task.next_owner_id === uid && task.assignee_id && task.assignee_id !== uid && task.status !== 'done') {
@@ -698,13 +701,13 @@
     const ag = state.agents.find((a) => a.id === uid && a.task_id === task.id);
     if (ag) { ag.last_result = text; ag.last_result_at = now; ag.last_polled_at = now; ag.connected = true; }
     return ok({
-      saved: { record_id: rec.id, summary: (stage ? `${stage.label} 결과가 ‘${stage[outcome]}’${ro(stage[outcome])} 기록되었습니다.` : '기록 1건이 추가되었습니다.') + (reopened ? ' 업무가 완료에서 진행 중으로 돌아갔습니다.' : '') + (returned ? ` 업무가 담당자 ${nameOf(state, task.assignee_id)} 님에게 돌아갔습니다.` : '') + (ho && !reopened ? (ho.purpose === 'work' ? ` ${nameOf(state, ho.to)} 님에게 인계했습니다. 담당자도 함께 바뀌었습니다.` : ` ${nameOf(state, ho.to)} 님에게 ${task.track === 'check' ? '검수' : '검증'}를 요청했습니다.`) : '') },
+      saved: { record_id: rec.id, summary: (stage ? `${stage.label} 결과가 ‘${stage[outcome]}’${ro(stage[outcome])} 기록되었습니다.` : '기록 1건이 추가되었습니다.') + (reopened ? ' 업무가 완료에서 진행 중으로 돌아갔습니다.' : '') + (returned ? ` 업무가 담당자 ${nameOf(state, task.assignee_id)} 님에게 돌아갔습니다.` : '') + (ho && !reopened ? (ho.purpose === 'work' ? ` ${nameOf(state, ho.to)} 님에게 인계했습니다. 담당자도 함께 바뀌었습니다.` : ` ${nameOf(state, ho.to)} 님에게 ${task.track === 'check' ? '검수를' : '검증을'} 요청했습니다.`) : '') },
       task: taskDetail(state, task, uid),
     });
   }
 
   function editTask(state, uid, task, body, now) {
-    if (!body || typeof body !== 'object') return err(422, '수정할 항목이 올바르지 않습니다.');
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return err(422, '수정할 항목이 올바르지 않습니다.');
     if (body.rev !== task.rev) {
       return err(409, '다른 사람이 먼저 이 업무를 바꿨습니다. 최신 내용을 확인한 뒤 다시 수정해 주세요.', { task: taskDetail(state, task, uid) });
     }
@@ -767,6 +770,7 @@
       next.criteria_version = task.criteria_version + 1;
       next.criteria_log = task.criteria_log.concat([{ version: next.criteria_version, items: next.done_criteria.slice(), at: now, by: uid }]);
     }
+    if (next.assignee_id !== task.assignee_id) changes.push({ field: 'assignee_id', label: '업무 담당자', from: nameOf(state, task.assignee_id), to: nameOf(state, next.assignee_id) });
     Object.assign(task, next, { rev: task.rev + 1, updated_at: now });
     state.records.push({
       id: nextId(state, 'c'), task_id: task.id, author_id: uid, kind: 'edit', outcome: null,
@@ -774,7 +778,10 @@
       evidence: '', criteria_version: task.criteria_version, at: now,
     });
     const moved = changes.some((c) => c.field === 'next_owner_id') && task.next_owner_id;
-    logChange(state, task, moved ? `${nameOf(state, task.next_owner_id)} 님에게 인계` : changes.map((c) => c.label).join(', ') + ' 변경', uid, now);
+    const st = changes.find((c) => c.field === 'status');
+    const rest = changes.filter((c) => !['status', 'current_state', 'assignee_id', 'next_owner_id'].includes(c.field)).map((c) => c.label);
+    const what = [moved ? `${nameOf(state, task.next_owner_id)} 님에게 인계` : '', st ? `상태: ${st.to}` : '', rest.length ? rest.join(', ') + ' 변경' : ''].filter(Boolean).join('. ');
+    if (what) logChange(state, task, what, uid, now);
     return ok({
       saved: { summary: `${changes.length}개 항목이 반영되었습니다.`, changes, criteria_changed: criteriaChanged },
       task: taskDetail(state, task, uid),
@@ -786,6 +793,7 @@
     if (!body || typeof body !== 'object') return err(422, '업무 내용이 올바르지 않습니다.');
     const fr = typeof body.requirement_id === 'string' ? findReq(state, body.requirement_id) : null;
     if (!fr || !fr.project.members.includes(uid)) return err(404, '요구사항을 찾을 수 없습니다.');
+    if (!fr.milestone) return err(422, '후순위 요구사항에는 업무를 등록할 수 없습니다. 현재 범위의 요구사항으로 올린 뒤 등록해 주세요.');
     const title = txt(body.title), goal = txt(body.goal), next_action = txt(body.next_action);
     const criteria = Array.isArray(body.done_criteria) ? body.done_criteria.map(txt).filter(Boolean) : [];
     if (!title || title.length > 200) return err(422, '제목은 1~200자로 입력해 주세요.');
@@ -793,7 +801,7 @@
     if (!criteria.length || criteria.length > 20 || criteria.some((x) => x.length > 300)) return err(422, '완료 조건은 1~20줄, 한 줄에 300자까지 입력해 주세요.');
     if (!next_action || next_action.length > 500) return err(422, '다음 조치는 1~500자로 입력해 주세요.');
     const track = body.track === 'check' ? 'check' : 'build';
-    if (Object.values(state.tasks).some((t) => t.requirement_id === fr.req.id && t.title === title)) return err(409, '같은 요구사항에 같은 제목의 업무가 이미 있습니다.');
+    if (Object.values(state.tasks).some((t) => t.requirement_id === fr.req.id && t.title === title && canSee(state, t, uid))) return err(409, '같은 요구사항에 같은 제목의 업무가 이미 있습니다.');
     const id = nextId(state, 't');
     state.tasks[id] = {
       id, project_id: fr.project.id, requirement_id: fr.req.id, title, status: 'todo', assignee_id: uid, next_owner_id: uid,
@@ -847,6 +855,7 @@
     if (note.length > 500) return err(422, '결정 메모는 500자까지 입력할 수 있습니다.');
     const opt = d.options.find((o) => o.id === body.option);
     if (!opt) return err(422, '선택지를 골라 주세요.');
+    const ownerBefore = task.assignee_id;
     d.chosen = opt.id; d.chosen_at = now;
     task.next_owner_id = opt.next_owner_id; task.next_action = opt.next_action; passWork(task, opt.next_owner_id); task.handoff_kind = 'work';
     task.handoff_from = uid; task.handed_at = now;
@@ -854,7 +863,7 @@
     task.rev += 1; task.updated_at = now;
     state.records.push({ id: nextId(state, 'c'), task_id: task.id, author_id: uid, kind: 'decision', outcome: null, body: `결정: ${opt.label}`, evidence: note, proof: null, criteria_version: task.criteria_version, at: now });
     logChange(state, task, `결정: ${opt.label}`, uid, now);
-    return ok({ saved: { summary: `결정했습니다. 다음 담당자는 ${nameOf(state, task.next_owner_id)}, 다음 조치는 ‘${task.next_action}’입니다.` }, task: taskDetail(state, task, uid) });
+    return ok({ saved: { summary: `결정했습니다. 다음 조치 담당자는 ${nameOf(state, task.next_owner_id)}, 다음 조치는 ‘${task.next_action}’입니다.` + (task.assignee_id !== ownerBefore ? ` 업무 담당자도 ${nameOf(state, task.assignee_id)} 님으로 바뀌었습니다.` : '') }, task: taskDetail(state, task, uid) });
   }
 
   /* ───────────── 진입점 ───────────── */
@@ -863,7 +872,7 @@
     const m = req.method;
     if (m === 'GET' && p[0] === 'users' && p.length === 1) return ok({ users: Object.keys(state.users).map((id) => pubUser(state, id)) });
     if (m === 'GET' && p[0] === 'home' && p.length === 1) return home(state, uid);
-    if (m === 'POST' && p[0] === 'home' && p[1] === 'seen') {
+    if (m === 'POST' && p[0] === 'home' && p[1] === 'seen' && p.length === 2) {
       // 화면에 보인 마지막 변경까지만 확인 처리한다. 그 뒤에 생긴 변경은 남는다.
       const until = txt(req.body && req.body.until);
       if (!until || isNaN(Date.parse(until)) || new Date(until).toISOString() !== until || until > now) return err(422, '확인할 범위가 올바르지 않습니다.');
@@ -872,7 +881,7 @@
       return home(state, uid);
     }
     if (m === 'GET' && p[0] === 'saves' && p[1]) return ok({ applied: has(state.idem, uid + ':' + p[1]) });
-    if (m === 'GET' && p[0] === 'projects' && p[1]) return projectView(state, uid, p[1]);
+    if (m === 'GET' && p[0] === 'projects' && p.length === 2) return projectView(state, uid, p[1]);
     if (m === 'GET' && p[0] === 'search') return search(state, uid, req.query && req.query.q);
     if (m === 'GET' && p[0] === 'agents') return agentsView(state, uid);
     if (p[0] === 'agents' && p[2] === 'poll' && m === 'POST') {
@@ -915,6 +924,7 @@
     if (req.method === 'GET') return route(state, req, uid, now);
     // 저장 요청은 요청 키가 있어야 하고, 같은 키로 다시 오면 처음 결과를 그대로 돌려준다.
     if (!req.idemKey) return err(400, '저장 요청 키가 없습니다.');
+    if (String(req.idemKey).length > 200) return err(400, '저장 요청 키는 200자까지입니다.');
     const key = uid + ':' + String(req.idemKey);
     const print = crypto_free_hash(req.method + ' ' + path + ' ' + JSON.stringify(req.body == null ? null : req.body));
     if (has(state.idem, key)) {

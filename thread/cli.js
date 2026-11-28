@@ -8,6 +8,9 @@
 'use strict';
 const { execSync, spawnSync } = require('child_process');
 const crypto = require('crypto');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 
 const URL_BASE = (process.env.THREAD_URL || 'http://127.0.0.1:8770').replace(/\/+$/, '');
 const USER = process.env.THREAD_USER || '';
@@ -18,7 +21,9 @@ const HELP = `thread — Thread에 읽고 쓰는 명령 도구
 읽기
   thread inbox                         나에게 온 판단 대기·인계받은 업무
   thread show <업무>                   업무 하나의 인계 내용, 검증 단계, 최근 기록
-  thread project <프로젝트>            요구사항과 업무 목록
+  thread projects                      내가 속한 프로젝트 목록
+  thread project <프로젝트>            요구사항과 업무 목록(요구사항 id 포함)
+  thread people <프로젝트>             구성원 목록(사용자 id 포함)
 
 쓰기
   thread new --req <요구사항> --title "…" --goal "…" --criteria "…" [--criteria "…"] --next "…" [--check]
@@ -31,7 +36,8 @@ const HELP = `thread — Thread에 읽고 쓰는 명령 도구
   thread ask <업무> --question "…" --reason "막힘 사유" --owner <사람> --option "이름|영향|선택 시 다음 조치|담당자" … [--recommend 1]
   thread done <업무>                   완료로 변경(제3자 검증이 통과해 있어야 함)
 
-<업무>는 업무 id 또는 제목의 일부. 여러 건이 맞으면 목록을 보여 주고 멈춘다.
+<업무>는 업무 id 또는 제목의 일부, <프로젝트>는 id 또는 이름, <사용자>는 id 또는 이름("김지수(재무팀)"처럼 소속을 붙일 수 있음).
+여러 건이 맞으면 후보를 보여 주고 멈춘다. 추측해서 고르지 않는다.
 구현 보고와 검증은 커밋되지 않은 변경이 있으면 거절한다(근거가 실제 변경과 달라지기 때문). 넘기려면 --allow-dirty.`;
 
 function fail(msg, code) { console.error(msg); process.exit(code || 1); }
@@ -63,20 +69,48 @@ async function api(method, path, body, key) {
   return data;
 }
 
-// 같은 내용의 저장은 같은 요청 키를 쓴다. 응답을 못 받고 다시 실행해도 한 건만 남는다.
-async function write(method, path, body) {
+// 저장마다 새 요청 키를 쓴다. 응답을 받지 못한 저장만 그 키를 기억해 두었다가, 같은 명령을 다시 실행하면
+// 서버에 반영 여부를 묻고(반영됐으면 다시 보내지 않고) 반영되지 않았으면 같은 키로 다시 보낸다.
+const PENDING_FILE = path.join(os.tmpdir(), `thread-cli-pending-${USER || 'x'}.json`);
+const readPending = () => { try { return JSON.parse(fs.readFileSync(PENDING_FILE, 'utf8')); } catch { return {}; } };
+const writePending = (p) => { try { fs.writeFileSync(PENDING_FILE, JSON.stringify(p)); } catch { /* 기억하지 못해도 동작한다 */ } };
+async function write(method, apiPath, body) {
   const stable = JSON.parse(JSON.stringify(body));
-  delete stable.rev; delete stable.criteria_version;
-  const key = 'cli-' + crypto.createHash('sha256').update(USER + method + path + JSON.stringify(stable)).digest('hex').slice(0, 32);
+  delete stable.rev; delete stable.criteria_version; delete stable.seen_impl;
+  const sig = crypto.createHash('sha256').update(URL_BASE + USER + method + apiPath + JSON.stringify(stable)).digest('hex').slice(0, 32);
+  const pending = readPending();
+  let key = pending[sig];
   try {
-    if ((await api('GET', 'saves/' + key)).applied) { console.log('이미 반영된 내용입니다. 다시 저장하지 않았습니다.'); return null; }
-    return await api(method, path, body, key);
+    if (key) {
+      const applied = (await api('GET', 'saves/' + key)).applied;
+      delete pending[sig]; writePending(pending);
+      if (applied) { console.log('지난번 실행 때 이미 반영되어 있었습니다. 다시 저장하지 않았습니다.'); return null; }
+    } else key = 'cli-' + crypto.randomUUID();
+    return await api(method, apiPath, body, key);
   } catch (e) {
     if (e.network) {
+      pending[sig] = key; writePending(pending);
       fail('서버에 연결하지 못했습니다. 반영 여부가 확인되지 않았습니다. 같은 명령을 다시 실행하면 중복 없이 처리됩니다.', 2);
     }
     throw e;
   }
+}
+
+// 이름으로 찾기. 여러 건이 맞으면 후보를 보여 주고 멈춘다.
+async function resolveProject(ref) {
+  const ps = (await api('GET', 'home')).projects;
+  if (!ref) fail('프로젝트를 지정해 주세요.\n' + ps.map((p) => `  ${p.name} (id ${p.id})`).join('\n'));
+  const hit = ps.filter((p) => p.id === ref || p.name === ref);
+  const found = hit.length ? hit : ps.filter((p) => p.name.includes(ref));
+  if (found.length === 1) return found[0];
+  fail((found.length ? '여러 프로젝트가 해당합니다.' : `‘${ref}’에 해당하는 프로젝트를 찾지 못했습니다. 내 프로젝트:`) + '\n' + (found.length ? found : ps).map((p) => `  ${p.name} (id ${p.id})`).join('\n'));
+}
+async function resolveUser(ref, pool, what) {
+  if (!ref) fail(`${what}를 지정해 주세요.\n` + pool.map((u) => `  ${u.name}(${u.team}) (id ${u.id})`).join('\n'));
+  const hit = pool.filter((u) => u.id === ref || `${u.name}(${u.team})` === ref);
+  const found = hit.length ? hit : pool.filter((u) => u.name === ref);
+  if (found.length === 1) return found[0].id;
+  fail((found.length ? `‘${ref}’ 이름이 여러 명입니다. 소속을 붙이거나 id를 쓰세요.` : `‘${ref}’에 해당하는 사람이 없습니다. 지정할 수 있는 사람:`) + '\n' + (found.length ? found : pool).map((u) => `  ${u.name}(${u.team}) (id ${u.id})`).join('\n'));
 }
 
 async function resolveTask(ref) {
@@ -89,8 +123,9 @@ async function resolveTask(ref) {
 }
 
 const sh = (cmd) => { try { return execSync(cmd, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; } };
-function gitProof(opt) {
+function gitProof(opt, optional) {
   const commit = sh('git rev-parse --short HEAD');
+  if (optional && !opt.test) return null; // 코드와 무관한 검수에는 코드 변경 번호를 붙이지 않는다
   if (!commit) fail('git 저장소 안에서 실행해 주세요. 코드 변경 번호를 읽을 수 없습니다.');
   if (sh('git status --porcelain') && !opt['allow-dirty']) {
     fail('커밋되지 않은 변경이 있습니다. 코드 변경 번호가 실제 변경을 가리키지 않게 되므로 먼저 커밋해 주세요. (넘기려면 --allow-dirty)');
@@ -130,19 +165,32 @@ const CMD = {
   async show({ pos }) {
     const t = await resolveTask(pos[0]);
     printTask(t);
+    console.log(`  상위 요구사항 id ${t.requirement.id} · 프로젝트 id ${t.project.id}`);
     console.log(`\n목표: ${t.goal}\n진행 상황: ${t.current_state}\n완료 조건(현행 기준 ${t.criteria_version}차):`);
     t.done_criteria.forEach((c) => console.log(`  - ${c}`));
     if (t.rationale.length) { console.log('판단 근거:'); t.rationale.forEach((r) => console.log(`  - ${r.text}`)); }
     console.log('검증 단계:');
     t.stages.forEach((s) => console.log(`  - ${s.label}: ${s.text}${s.previous ? ` (${s.previous.void_reason ? '종전 결과는 효력 없음' : `종전 기준 ${s.previous.version}차에서는 ${s.previous.text}`})` : ''}`));
     if (t.decision && !t.decision.chosen) console.log(`결정 대기: ${t.decision.question} — 결정권자 ${who(t.decision.owner)}`);
+    if (t.materials.length) { console.log('자료:'); t.materials.forEach((m) => console.log(`  - [${m.kind}] ${m.title}: ${m.summary}`)); }
+    console.log(`지정할 수 있는 사람: ${t.members.map((u) => `${u.name}(${u.team})`).join(', ')}`);
     console.log('최근 기록:');
     t.records.slice(0, 5).forEach((r) => console.log(`  - [${r.kind_label}] ${r.body.split('\n')[0]} — ${who(r.author)}`));
   },
   async project({ pos }) {
-    const p = await api('GET', 'projects/' + encodeURIComponent(pos[0] || ''));
+    const p = await api('GET', 'projects/' + (await resolveProject(pos[0])).id);
     console.log(`${p.name}: 요구사항 ${p.progress.total}개 중 ${p.progress.done}개 완료\n목표: ${p.goal}`);
     p.milestones.forEach((m) => { console.log(`\n${m.title}`); m.requirements.forEach((r) => { console.log(`  [${STATUS[r.status]}] ${r.title} (요구사항 id ${r.id})`); r.tasks.forEach((t) => console.log(`      - [${STATUS[t.status]}] ${t.title} (id ${t.id})`)); }); });
+  },
+  async projects() {
+    const h = await api('GET', 'home');
+    h.projects.forEach((p) => console.log(`${p.name}: 요구사항 ${p.progress.total}개 중 ${p.progress.done}개 완료 (id ${p.id})`));
+    if (!h.projects.length) console.log('속한 프로젝트가 없습니다.');
+  },
+  async people({ pos }) {
+    const p = await api('GET', 'projects/' + (await resolveProject(pos[0])).id);
+    console.log(`${p.name} 구성원`);
+    p.members.forEach((u) => console.log(`  ${u.name}(${u.team}) · ${u.kind === 'ai' ? 'AI' : '사람'} (id ${u.id})`));
   },
   async new({ opt }) {
     const out = await write('POST', 'tasks', { requirement_id: opt.req, title: opt.title, goal: opt.goal, done_criteria: list(opt.criteria), next_action: opt.next, track: opt.check ? 'check' : 'build' });
@@ -171,31 +219,32 @@ const CMD = {
   async verify({ pos, opt }) {
     const t = await resolveTask(pos[0]);
     if (!['pass', 'fail'].includes(pos[1])) fail('결과를 pass 또는 fail로 적어 주세요.');
-    const proof = gitProof(opt);
+    const proof = gitProof(opt, t.track === 'check') || {};
     let evidence = opt.evidence || '';
     if (opt.test) {
       const r = runTest(opt.test);
       if (pos[1] === 'pass' && !r.ok) fail('시험이 모두 통과하지 않았는데 통과로 남길 수 없습니다. fail로 남겨 주세요.');
       Object.assign(proof, r.counts || {}); evidence = evidence || r.text;
     }
-    const out = await write('POST', `tasks/${t.id}/records`, { kind: 'func', outcome: pos[1], body: pos[2], evidence, proof, criteria_version: t.criteria_version, seen_impl: t.latest_impl });
+    const out = await write('POST', `tasks/${t.id}/records`, { kind: 'func', outcome: pos[1], body: pos[2], evidence, proof: Object.keys(proof).length ? proof : undefined, criteria_version: t.criteria_version, seen_impl: t.latest_impl });
     if (out) console.log(`${out.saved.summary} ${t.title}`);
   },
   async 'request-review'({ pos, opt }) {
     const t = await resolveTask(pos[0]);
     const label = (t.stages.find((s) => s.key === 'func') || {}).label || '제3자 검수';
-    const out = await write('POST', `tasks/${t.id}/records`, { kind: 'note', body: pos[1] || `${label}을 요청한다.`, rev: t.rev, handoff: { next_owner_id: opt.to, next_action: opt.do || '결과를 검증하고 검증 결과를 기록한다', purpose: 'review' } });
+    const out = await write('POST', `tasks/${t.id}/records`, { kind: 'note', body: pos[1] || `${label}을 요청한다.`, rev: t.rev, handoff: { next_owner_id: await resolveUser(opt.to, t.members.filter((u) => !t.did_work.includes(u.id)), `${label} 담당자`), next_action: opt.do || (t.track === 'check' ? '결과를 검수하고 검수 결과를 기록한다' : '결과를 검증하고 검증 결과를 기록한다'), purpose: 'review' } });
     if (out) console.log(`${out.saved.summary} ${t.title}`);
   },
   async handoff({ pos, opt }) {
     const t = await resolveTask(pos[0]);
-    const out = await write('POST', `tasks/${t.id}/records`, { kind: 'note', body: pos[1] || '업무를 인계한다.', rev: t.rev, handoff: { next_owner_id: opt.to, next_action: opt.do, purpose: 'work' } });
+    const out = await write('POST', `tasks/${t.id}/records`, { kind: 'note', body: pos[1] || '업무를 인계한다.', rev: t.rev, handoff: { next_owner_id: await resolveUser(opt.to, t.members.filter((u) => u.id !== USER), '인계받을 담당자'), next_action: opt.do, purpose: 'work' } });
     if (out) console.log(`${out.saved.summary} ${t.title}`);
   },
   async ask({ pos, opt }) {
     const t = await resolveTask(pos[0]);
-    const options = list(opt.option).map((o) => { const [label, effect, next_action, next_owner_id] = String(o).split('|').map((x) => x.trim()); return { label, effect, next_action, next_owner_id }; });
-    const out = await write('POST', `tasks/${t.id}/decision-request`, { rev: t.rev, question: opt.question, reason: opt.reason, why: opt.why || '', owner_id: opt.owner, options, recommended: opt.recommend ? Number(opt.recommend) - 1 : null });
+    const options = [];
+    for (const o of list(opt.option)) { const [label, effect, next_action, owner] = String(o).split('|').map((x) => x.trim()); options.push({ label, effect, next_action, next_owner_id: await resolveUser(owner, t.members, '선택지의 다음 조치 담당자') }); }
+    const out = await write('POST', `tasks/${t.id}/decision-request`, { rev: t.rev, question: opt.question, reason: opt.reason, why: opt.why || '', owner_id: await resolveUser(opt.owner, t.members.filter((u) => u.kind === 'human'), '결정권자'), options, recommended: opt.recommend ? Number(opt.recommend) - 1 : null });
     if (out) console.log(`${out.saved.summary} ${t.title} — 결정권자 ${who(out.task.decision.owner)}`);
   },
   async done({ pos }) {
