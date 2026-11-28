@@ -73,7 +73,8 @@ async function api(method, path, body, key) {
   let data = {};
   try { data = await res.json(); } catch { /* 본문 없음 */ }
   // 중간 서버가 대신 답한 5xx(본문에 Thread의 오류 문장이 없음)는 응답을 받지 못한 것으로 다룬다. 반영 여부를 모른다.
-  if (res.status >= 500 && !res.headers.get('x-thread')) { const e = new Error('network'); e.network = true; throw e; }
+  // Thread 서버가 직접 한 답에는 x-thread 표시가 있다. 표시가 없으면(중간 서버의 오류·로그인·차단 화면, 상태 코드와 무관) 반영 여부를 모른다.
+  if (!res.headers.get('x-thread')) { const e = new Error('network'); e.network = true; throw e; }
   if (!res.ok) { const e = new Error(data.error || `요청 실패(${res.status})`); e.status = res.status; e.body = data; throw e; }
   return data;
 }
@@ -347,18 +348,27 @@ const CMD = {
       console.log('\n이대로 저장하려면 같은 명령에 --confirm을 붙여 다시 실행해 주세요.');
       return;
     }
-    const MARK = '기존 Claude Code 세션에서 가져옴';
-    let out = null, t = null;
-    try { out = await write('POST', 'tasks', task); t = out ? out.task : await resolveTask(task.title); } catch (e) {
-      // 지난번 실행에서 업무는 등록됐고 메모만 남지 않았을 수 있다. 내가 등록한 같은 제목의 업무가 있으면 이어서 처리한다.
-      if (e.status !== 409 || e.network) throw e;
-      t = await resolveTask(task.title);
-      if (!t.assignee || t.assignee.id !== USER || t.requirement.id !== opt.req) throw e;
-      if (t.records.some((r) => r.body.startsWith(MARK))) { console.log(`이미 가져온 세션입니다. 다시 저장하지 않았습니다: ${t.title} (id ${t.id})`); return; }
-      console.log(`지난번 실행에서 업무는 등록되어 있었습니다: ${t.title} (id ${t.id}). 남기지 못한 메모를 이어서 저장합니다.`);
+    // 같은 세션 파일·같은 요구사항·같은 제목의 가져오기는 언제 다시 실행해도 같은 요청 키를 쓴다.
+    // 서버가 그 키로 이미 저장한 것을 그대로 돌려주므로, 제목으로 업무를 짐작해 찾지 않는다.
+    let real = pos[0]; try { real = fs.realpathSync(pos[0]); } catch { /* 그대로 쓴다 */ }
+    const id = crypto.createHash('sha256').update([URL_BASE, USER, real, opt.req, JSON.stringify(task)].join('\n')).digest('hex').slice(0, 40);
+    const again = '같은 명령을 다시 실행하면 이어서 처리합니다. 두 번 저장되지 않습니다.';
+    let out;
+    try { out = await api('POST', 'tasks', task, 'import-task-' + id); } catch (e) {
+      if (e.network) fail(`서버에 연결하지 못했습니다. 업무 등록의 반영 여부가 확인되지 않았습니다. ${again}`, 2);
+      if (e.status === 409) fail(`${e.message} 이 세션을 따로 가져오려면 --title "…"로 다른 제목을 지정해 주세요.`);
+      throw e;
     }
-    if (out) console.log(`업무를 등록했습니다: ${t.title} (id ${t.id})`);
-    if (await write('POST', `tasks/${t.id}/records`, { kind: 'note', body }, t)) console.log('세션 내용을 메모로 남겼습니다. 검증 단계는 채우지 않았습니다.');
+    const t = out.task;
+    console.log(out.replayed ? `지난번 실행에서 업무는 등록되어 있었습니다: ${t.title} (id ${t.id})` : `업무를 등록했습니다: ${t.title} (id ${t.id})`);
+    try {
+      const m = await api('POST', `tasks/${t.id}/records`, { kind: 'note', body }, 'import-memo-' + id);
+      console.log(m.replayed ? '이 세션의 내용은 이미 메모로 남아 있습니다. 다시 저장하지 않았습니다.' : '세션 내용을 메모로 남겼습니다. 검증 단계는 채우지 않았습니다.');
+    } catch (e) {
+      if (e.network) fail(`서버에 연결하지 못했습니다. 메모의 반영 여부가 확인되지 않았습니다. ${again}`, 2);
+      if (e.status === 422 && /요청 키/.test(e.message)) return console.log('이 세션은 이미 가져왔습니다. 그 뒤 세션 파일의 내용이 달라졌지만 다시 저장하지 않았습니다. 달라진 내용을 따로 가져오려면 --title "…"로 다른 제목을 지정해 주세요.');
+      throw e;
+    }
   },
   async done({ pos }) {
     const t = await resolveTask(pos[0]);

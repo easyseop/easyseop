@@ -952,7 +952,7 @@
           let touched = false;
           if (lost.length) {
             res.body.saved.voided = lost;
-            res.body.saved.summary = (res.body.saved.summary || '') + ` ${lost.join(', ')} 결과는 효력을 잃으며, 재검증이 필요합니다.`;
+            res.body.saved.summary = (res.body.saved.summary || '') + ` ${lost.join(', ')} 결과는 효력을 잃었으며, 재검증이 필요합니다.`;
             if (res.body.saved.changes) res.body.saved.changes.push({ field: 'voided', label: lost.join(', '), from: '', to: '효력 없음 · 재검증 필요' });
             logChange(state, task, `${lost.join(', ')} 재검증 필요`, uid, now);
             touched = true;
@@ -961,13 +961,26 @@
           if (task.status !== 'done' && /통과를 확인하고 업무를 완료 처리한다$/.test(task.next_action)) {
             const f = stNow.find((x) => x.key === 'func'), bad = stNow.find((x) => x.state === 'fail');
             const na = !f ? null : f.state === 'redo' ? `${f.label}${eulCore(f.label)} 다시 요청한다`
-              : f.state === 'none' ? `현행 기준으로 ${f.label}${eulCore(f.label)} 요청한다`
+              : f.state === 'none' ? (stNow.some((x) => x.key === 'impl' && x.state === 'none') ? `바뀐 완료 조건을 반영해 구현 완료를 보고하고 ${f.label}${eulCore(f.label)} 요청한다` : `현행 기준으로 ${f.label}${eulCore(f.label)} 요청한다`)
               : bad ? `${bad.label}에서 지적된 내용을 보완하고 다시 요청한다` : null;
             if (na) {
               if (res.body.saved.changes) res.body.saved.changes.push({ field: 'next_action', label: '다음 조치', from: task.next_action, to: na });
               res.body.saved.summary = (res.body.saved.summary || '') + ` 다음 조치는 ‘${na}’로 변경되었습니다.`;
               task.next_action = na;
               if (task.handoff_kind === 'result') { task.handoff_kind = 'void'; task.handoff_from = uid; task.handed_at = now; }
+              touched = true;
+            }
+          }
+          // 반대 방향: 실패를 전제로 써 둔 다음 조치는, 실패가 풀려 완료할 수 있게 되면 완료 안내로 바꾼다.
+          if (task.status !== 'done' && !(task.decision && !task.decision.chosen)
+            && /(에서 지적된 내용을 보완하고 다시 요청한다|실패 원인을 확인하고 고친 뒤 다시 검증을 요청한다)$/.test(task.next_action)) {
+            const f = stNow.find((x) => x.key === 'func');
+            if (f && f.state === 'pass' && !stNow.some((x) => x.state === 'fail' || x.state === 'redo')) {
+              const na = `${f.label} 통과를 확인하고 업무를 완료 처리한다`;
+              if (res.body.saved.changes) res.body.saved.changes.push({ field: 'next_action', label: '다음 조치', from: task.next_action, to: na });
+              res.body.saved.summary = (res.body.saved.summary || '') + ` 다음 조치는 ‘${na}’로 변경되었습니다.`;
+              task.next_action = na; task.next_owner_id = task.assignee_id || task.next_owner_id;
+              task.handoff_kind = 'result'; task.handoff_from = uid; task.handed_at = now;
               touched = true;
             }
           }

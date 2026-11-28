@@ -37,7 +37,7 @@
     let data = {};
     try { data = await res.json(); } catch { /* 본문 없음 */ }
     // Thread 서버가 직접 한 답이 아니면(중간 서버의 5xx) 반영 여부를 알 수 없다. 실패로 단정하지 않는다.
-    if (res.status >= 500 && !res.headers.get('x-thread')) throw new NetError('gateway');
+    if (!res.headers.get('x-thread')) throw new NetError('gateway'); // 상태 코드와 무관하게, Thread의 답이 아니면 성공으로도 실패로도 보지 않는다
     if (!res.ok) throw new ApiError(res.status, data);
     return data;
   }
@@ -338,6 +338,7 @@
   function confirmPanel(t) {
     const d = S.ui.draft, { rows, name } = draftDiff(S.ui.base, d);
     const notes = [];
+    if (rows.some((r) => r.k === 'done_criteria') && t.track === 'build') notes.push('구현 단계도 현행 기준에서는 미실시로 표시됩니다. 바뀐 조건을 반영한 뒤 구현 완료를 다시 보고해야 합니다.');
     if (rows.some((r) => r.k === 'done_criteria')) notes.push('완료 조건이 바뀌어 지금까지의 검증 결과는 종전 기준으로 남습니다. 새 조건으로 다시 검증해야 합니다.');
     if (rows.some((r) => r.k === 'next_owner_id') && d.next_owner_id && d.status !== 'done') notes.push(`${name(d.next_owner_id)} 님의 ‘인계받은 업무’에 표시됩니다.`);
     const fst = t.stages.find((x) => x.key === 'func');
@@ -345,6 +346,8 @@
     const toDone = rows.some((r) => r.k === 'status') && d.status === 'done';
     const noPass = toDone && fst && (fst.state !== 'pass' || t.failing.length > 0 || t.decision_open);
     if (toDone && fst && !noPass) notes.push(`현행 기준 ${fst.label} ‘${fst.text}’ 결과(${fst.current.by.name})를 근거로 완료 처리됩니다.`);
+    const im1 = t.stages.find((x) => x.key === 'impl');
+    if (toDone && !noPass && im1 && im1.state === 'none') notes.push('주의: 현행 기준의 구현 완료 보고가 없습니다(구현 미실시). 완료 후에도 구현 단계는 미실시로 표시됩니다.');
     const sysNext = /통과를 확인하고 업무를 완료 처리한다$/.test(d.next_action || '');
     if (sysNext && notes.some((n) => n.includes('효력을 잃으며'))) notes.push(`다음 조치는 ‘${fst.label}${eul(fst.label)} 다시 요청한다’로 변경됩니다.`);
     return `<section class="panel confirm" aria-labelledby="cf-h"><h2 id="cf-h">저장 시 변경 내용</h2>
@@ -388,8 +391,10 @@
     if (reviewer && !S.ui.kind) { S.ui.kind = 'func'; S.ui.after = 'keep'; }
     const fs0 = t.stages.find((x) => x.key === 'func');
     if (!S.ui.kind && built && t.track === 'build' && t.status !== 'done' && fs0 && fs0.state === 'fail' && !fs0.requested_to) { S.ui.kind = 'impl'; S.ui.after = 'review'; }
+    const im0 = t.stages.find((x) => x.key === 'impl');
+    if (!S.ui.kind && built && t.track === 'build' && t.status !== 'done' && im0 && im0.state === 'none' && t.criteria_version > 1 && fs0 && fs0.state === 'none' && !fs0.requested_to && t.next_owner && t.next_owner.id === S.viewer) { S.ui.kind = 'impl'; S.ui.after = 'review'; }
     if (!S.ui.kind && !S.ui.after && t.status !== 'done' && t.next_owner && t.next_owner.id === S.viewer && fs0 && fs0.state === 'redo' && !fs0.requested_to) { S.ui.kind = 'note'; S.ui.after = 'review'; }
-    const k = kinds.some((x) => x[0] === S.ui.kind) ? S.ui.kind : 'note', oc = S.ui.outcome || 'pass', canPass = t.status !== 'done';
+    const k = kinds.some((x) => x[0] === S.ui.kind) ? S.ui.kind : 'note', oc = S.ui.outcome || '', canPass = t.status !== 'done';
     let after = canPass ? S.ui.after || 'keep' : 'keep';
     const stage = t.stages.find((x) => x.key === k), needs = stage && k !== 'impl';
     const build = t.track === 'build' && ['impl', 'func'].includes(k);
@@ -399,14 +404,15 @@
     if (after === 'review' && (needs || !canReview)) after = 'keep';
     const will = [];
     const ow = k === 'impl' ? '구현 완료' : stage ? outWord(t, k, oc) : '';
-    if (stage) will.push(k === 'impl' ? '구현 완료 보고가 기록됩니다.' : `${stage.label} 결과가 ‘${ow}’${ro(ow)} 기록됩니다.`);
+    const noOutcome = !!stage && k !== 'impl' && !oc;
+    if (stage) will.push(k === 'impl' ? '구현 완료 보고가 기록됩니다.' : noOutcome ? '결과를 선택해 주세요.' : `${stage.label} 결과가 ‘${ow}’${ro(ow)} 기록됩니다.`);
     const lose = k === 'impl' ? t.stages.filter((x) => x.key !== 'impl' && ['pass', 'fail'].includes(x.state)).map((x) => x.label) : [];
     if (lose.length) will.push(`현행 기준의 ${lose.join(', ')} 결과는 효력을 잃으며, 재검증이 필요합니다.`);
     if (lose.length && after === 'keep' && /통과를 확인하고 업무를 완료 처리한다$/.test(t.next_action || '')) will.push(`다음 조치는 ‘${lose[0]}${eul(lose[0])} 다시 요청한다’로 변경됩니다.`);
     if (k === 'impl' && after === 'keep' && t.status !== 'done') will.push('검증을 맡을 사람이 지정되지 않습니다.');
-    if (k === 'func' && t.next_owner && t.next_owner.id !== S.viewer && t.assignee && t.assignee.id !== S.viewer && after === 'keep' && t.status !== 'done') will.push(`다음 조치 담당자가 업무 담당자 ${t.assignee.name}(${t.assignee.team}) 님으로 변경됩니다.`);
+    if (k === 'func' && !t.decision_open && t.next_owner && t.next_owner.id !== S.viewer && t.assignee && t.assignee.id !== S.viewer && after === 'keep' && t.status !== 'done') will.push(`다음 조치 담당자가 업무 담당자 ${t.assignee.name}(${t.assignee.team}) 님으로 변경됩니다.`);
     if (stage && t.status === 'done' && (k === 'impl' || oc === 'fail')) will.push('업무가 완료에서 진행 중으로 돌아갑니다.');
-    if (k === 'func' && after === 'keep' && t.next_owner && t.next_owner.id === S.viewer && t.assignee && t.assignee.id !== S.viewer && t.status !== 'done') will.push(`다음 조치 담당자가 업무 담당자 ${t.assignee.name}(${t.assignee.team}) 님으로 변경됩니다.`);
+    if (k === 'func' && !t.decision_open && after === 'keep' && t.next_owner && t.next_owner.id === S.viewer && t.assignee && t.assignee.id !== S.viewer && t.status !== 'done') will.push(`다음 조치 담당자가 업무 담당자 ${t.assignee.name}(${t.assignee.team}) 님으로 변경됩니다.`);
     const fs = t.stages.find((x) => x.key === 'func'), verifier = fs && fs.current && ['pass', 'fail'].includes(fs.state) ? fs.current.by : null;
     const toSel = S.ui.to;
     if (after === 'work' && k !== 'func' && verifier && toSel === verifier.id) will.push(`${verifier.name}(${verifier.team}) 님이 남긴 ${fs.label} 결과는 효력을 잃으며, 재검증이 필요합니다.`);
@@ -423,7 +429,7 @@
       <div class="pair"><label>시험 통과 건수 <small>(생략 가능)</small><input id="r-tp" name="tp" type="number" min="0" value="${esc(S.ui.tp || '')}"></label>
         <label>시험 전체 건수 <small>(생략 가능)</small><input id="r-tt" name="tt" type="number" min="1" value="${esc(S.ui.tt || '')}"></label></div>` : ''}
       ${!canPass ? '' : `<fieldset class="wide"><legend>저장 후 인계</legend>
-        <label class="radio"><input type="radio" name="after" id="r-keep" value="keep" ${after === 'keep' ? 'checked' : ''} data-act="rec-after">${reviewer && k === 'func' ? '업무 담당자에게 회신' : '인계하지 않음'}</label>
+        <label class="radio"><input type="radio" name="after" id="r-keep" value="keep" ${after === 'keep' ? 'checked' : ''} data-act="rec-after">${k === 'func' && t.assignee && t.assignee.id !== S.viewer && t.status !== 'done' && !t.decision_open ? '업무 담당자에게 회신' : '인계하지 않음'}</label>
         ${needs ? '' : `<label class="radio ${canReview ? '' : 'off'}"><input type="radio" name="after" id="r-review" value="review" ${after === 'review' ? 'checked' : ''} ${canReview ? '' : 'disabled'} data-act="rec-after">${esc(reviewName)} 요청</label>`}
         <label class="radio"><input type="radio" name="after" id="r-work" value="work" ${after === 'work' ? 'checked' : ''} data-act="rec-after">업무 인계(업무 담당자 변경)</label>
         ${needs || canReview ? '' : `<p class="note warn">${esc(reviewName)}${eul(reviewName)} 요청할 수 있는 사람이 없습니다. 열람할 수 있는 사람이 모두 이 업무를 맡았던 사람입니다. 열람자 추가 기능은 준비 중이므로, 상태를 막힘으로 바꾸고 사유를 적어 주세요.</p>`}</fieldset>`}
@@ -431,7 +437,7 @@
       ${after === 'keep' ? '' : `<label>${after === 'review' ? (t.track === 'check' ? '검수 요청 대상' : '검증 요청 대상') : '인계 대상'} <small>(필수)</small><select id="r-to" name="to" required data-act="rec-to"><option value="">선택해 주세요</option>${others.filter((u) => after !== 'review' || !t.did_work.includes(u.id)).map((u) => `<option value="${u.id}" ${S.ui.to === u.id ? 'selected' : ''}>${esc(u.name)} · ${esc(u.team)}</option>`).join('')}</select></label>
         <label>${after === 'review' ? '요청 내용' : '인계 후 조치'} <small>(필수)</small><input id="r-act" name="act" maxlength="500" required value="${esc(S.ui.act != null ? S.ui.act : after === 'review' ? (t.track === 'check' ? '결과를 검수하고 검수 결과를 기록한다' : '결과를 검증하고 검증 결과를 기록한다') : '')}"></label>`}
       ${will.length ? `<div class="note wide will ${lose.length ? 'warn' : ''}"><b>저장 시</b><ul>${will.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>` : ''}
-      <div class="form-act wide"><button class="btn primary" type="submit">기록 저장</button><button class="btn ghost" type="button" data-act="rec-close">작성 취소</button></div></form>`;
+      <div class="form-act wide"><button class="btn primary" type="submit" ${noOutcome ? 'disabled' : ''}>${stage && k !== 'impl' && oc ? `‘${esc(ow)}’${ro(ow)} 기록 저장` : '기록 저장'}</button><button class="btn ghost" type="button" data-act="rec-close">작성 취소</button></div></form>`;
   }
   function viewTask(t, part) {
     const mine = t.next_owner && t.next_owner.id === S.viewer && t.status !== 'done';
@@ -652,7 +658,8 @@
       keepRec();
       const t = S.task, k = t.stages.some((x) => x.key === S.ui.kind) ? S.ui.kind : 'note', stage = k !== 'note';
       const num = (x) => (x === '' || x == null ? null : Number(x));
-      const body = { kind: k, outcome: stage && k !== 'impl' ? (S.ui.outcome || 'pass') : null, body: S.ui.body, evidence: S.ui.evidence, criteria_version: S.ui.cv, seen_impl: S.ui.seenImpl || null };
+      if (stage && k !== 'impl' && !S.ui.outcome) { S.flash = { type: 'err', title: '결과를 선택해 주세요', lines: ['통과 여부를 고른 뒤 저장할 수 있습니다.'] }; paintFlash(); return; }
+      const body = { kind: k, outcome: stage && k !== 'impl' ? S.ui.outcome : null, body: S.ui.body, evidence: S.ui.evidence, criteria_version: S.ui.cv, seen_impl: S.ui.seenImpl || null };
       if (stage && t.track === 'build' && (S.ui.commit || S.ui.tp || S.ui.tt) && ['impl', 'func'].includes(k)) body.proof = { commit: S.ui.commit, test_passed: num(S.ui.tp), test_total: num(S.ui.tt) };
       const shown = e.target.querySelector('input[name="after"]:checked'), toEl = document.getElementById('r-to');
       const after = shown ? shown.value : 'keep'; // 화면에 보이는 선택만 보낸다

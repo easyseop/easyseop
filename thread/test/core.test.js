@@ -531,7 +531,7 @@ test('통과가 더는 완료의 근거가 아니게 되면 "완료 처리한다
   const pass = (s) => { send(s, 'u_dev', 'POST', 'tasks/t6/records', { kind: 'impl', body: '구현', criteria_version: 1 }, 'a'); return send(s, 'u_jisu1', 'POST', 'tasks/t6/records', { kind: 'func', outcome: 'pass', body: '확인', evidence: 'x', criteria_version: 1 }, 'b'); };
   let s = mk(); assert.match(pass(s).body.task.next_action, /완료 처리한다$/);
   let r = send(s, 'u_dev', 'PATCH', 'tasks/t6', { rev: s.tasks.t6.rev, fields: { done_criteria: ['새 조건'] } }, 'c');
-  assert.equal(r.body.task.next_action, '현행 기준으로 제3자 기능 검증을 요청한다');
+  assert.equal(r.body.task.next_action, '바뀐 완료 조건을 반영해 구현 완료를 보고하고 제3자 기능 검증을 요청한다');
   assert.ok(r.body.saved.changes.some((c) => c.field === 'next_action'));
   s = mk(); pass(s);
   r = send(s, 'u_new', 'POST', 'tasks/t6/records', { kind: 'field', outcome: 'fail', body: '안 됨', evidence: 'x', criteria_version: 1 }, 'c');
@@ -551,7 +551,7 @@ test('결과를 남기면서 그 업무를 자신이 맡으면, 그 결과가 �
   const s = mk();
   send(s, 'u_dev', 'POST', 'tasks/t6/records', { kind: 'impl', body: '구현', criteria_version: 1 }, 'a');
   const r = send(s, 'u_jisu1', 'POST', 'tasks/t6/records', { kind: 'func', outcome: 'pass', body: '확인', evidence: 'x', criteria_version: 1, rev: s.tasks.t6.rev, handoff: { next_owner_id: 'u_jisu1', next_action: '내가 한다', purpose: 'work' } }, 'b');
-  if (r.status === 200) { assert.ok(r.body.saved.voided && r.body.saved.voided.length); assert.match(r.body.saved.summary, /효력을 잃으며/); assert.ok(get(s, 'u_me', 'home').body.since.changes.some((c) => /재검증 필요/.test(c.text))); }
+  if (r.status === 200) { assert.ok(r.body.saved.voided && r.body.saved.voided.length); assert.match(r.body.saved.summary, /효력을 잃었으며/); assert.ok(get(s, 'u_me', 'home').body.since.changes.some((c) => /재검증 필요/.test(c.text))); }
   else assert.ok(r.status >= 400 && r.status < 500);
 });
 
@@ -564,4 +564,16 @@ test('반영되지 않은 저장을 확인하면 그 요청 키는 막혀, 늦�
   send(s, 'u_dev', 'POST', 'tasks/t6/records', { kind: 'note', body: '메모', criteria_version: 1 }, 'ok1');
   assert.equal(send(s, 'u_dev', 'POST', 'saves/ok1/cancel', null, undefined).body.applied, true);
   assert.equal(send(s, 'u_dev', 'POST', 'tasks/t6/records', { kind: 'note', body: '메모', criteria_version: 1 }, 'ok1').body.replayed, true);
+});
+
+test('뒤 단계의 실패가 통과로 바뀌면 다음 조치가 실패 때 문구로 남지 않는다', () => {
+  const s = mk();
+  send(s, 'u_dev', 'POST', 'tasks/t6/records', { kind: 'impl', body: '구현', criteria_version: 1 }, 'a');
+  send(s, 'u_jisu1', 'POST', 'tasks/t6/records', { kind: 'func', outcome: 'pass', body: '확인', evidence: 'x', criteria_version: 1 }, 'b');
+  const f = send(s, 'u_new', 'POST', 'tasks/t6/records', { kind: 'deploy', outcome: 'fail', body: '배포 실패', evidence: 'x', criteria_version: 1 }, 'c');
+  assert.doesNotMatch(f.body.task.next_action, /완료 처리한다$/);
+  const p = send(s, 'u_new', 'POST', 'tasks/t6/records', { kind: 'deploy', outcome: 'pass', body: '배포됨', evidence: 'x', criteria_version: 1 }, 'd');
+  assert.equal(p.status, 200, JSON.stringify(p.body).slice(0, 200));
+  assert.match(p.body.task.next_action, /통과를 확인하고 업무를 완료 처리한다$/);
+  assert.equal(p.body.task.can_complete, true); assert.equal(p.body.task.next_owner.id, 'u_dev');
 });
