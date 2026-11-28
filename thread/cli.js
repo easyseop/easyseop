@@ -38,14 +38,18 @@ const HELP = `thread — Thread에 읽고 쓰는 명령 도구
 
 <업무>는 업무 id 또는 제목의 일부, <프로젝트>는 id 또는 이름, <사용자>는 id 또는 이름("김지수(재무팀)"처럼 소속을 붙일 수 있음).
 여러 건이 맞으면 후보를 보여 주고 멈춘다. 추측해서 고르지 않는다.
+verify는 thread show로 확인한 완료 조건과 구현 보고에 대해서만 남길 수 있다. 확인한 뒤 바뀌었으면 다시 show 한다.
+응답을 받지 못한 명령을 다시 실행하면 반영 여부를 먼저 확인하고, 반영되어 있었으면 다시 저장하지 않는다. 같은 내용을 새로 저장하려면 --again.
 구현 보고와 검증은 커밋되지 않은 변경이 있으면 거절한다(근거가 실제 변경과 달라지기 때문). 넘기려면 --allow-dirty.`;
 
+const AGAIN = process.argv.includes('--again');
 function fail(msg, code) { console.error(msg); process.exit(code || 1); }
 
 function parse(argv) {
   const pos = [], opt = {};
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
+    if (a === '--again') continue;
     if (a.startsWith('--')) {
       const k = a.slice(2), nxt = argv[i + 1];
       const v = nxt === undefined || nxt.startsWith('--') ? true : argv[++i];
@@ -72,6 +76,10 @@ async function api(method, path, body, key) {
 // 저장마다 새 요청 키를 쓴다. 응답을 받지 못한 저장만 그 키를 기억해 두었다가, 같은 명령을 다시 실행하면
 // 서버에 반영 여부를 묻고(반영됐으면 다시 보내지 않고) 반영되지 않았으면 같은 키로 다시 보낸다.
 const PENDING_FILE = path.join(os.tmpdir(), `thread-cli-pending-${USER || 'x'}.json`);
+// show로 본 시점의 완료 조건 차수와 구현 보고를 기억한다. verify는 "내가 본 것"에 대한 결과만 남긴다.
+const SEEN_FILE = path.join(os.tmpdir(), `thread-cli-seen-${USER || 'x'}.json`);
+const readSeen = () => { try { return JSON.parse(fs.readFileSync(SEEN_FILE, 'utf8')); } catch { return {}; } };
+const markSeen = (t) => { const m = readSeen(); m[URL_BASE + '|' + t.id] = { criteria_version: t.criteria_version, latest_impl: t.latest_impl || null }; try { fs.writeFileSync(SEEN_FILE, JSON.stringify(m)); } catch { /* 기억하지 못하면 verify가 다시 show를 요구한다 */ } };
 const readPending = () => { try { return JSON.parse(fs.readFileSync(PENDING_FILE, 'utf8')); } catch { return {}; } };
 const writePending = (p) => { try { fs.writeFileSync(PENDING_FILE, JSON.stringify(p)); } catch { /* 기억하지 못해도 동작한다 */ } };
 async function write(method, apiPath, body, task) {
@@ -80,21 +88,28 @@ async function write(method, apiPath, body, task) {
   const sig = crypto.createHash('sha256').update(URL_BASE + USER + method + apiPath + JSON.stringify(stable)).digest('hex').slice(0, 32);
   const pending = readPending();
   const prev = pending[sig];
-  let key = 'cli-' + crypto.randomUUID();
+  let key = prev ? prev.key : 'cli-' + crypto.randomUUID(); // 응답을 못 받은 시도가 있으면 그 키를 끝까지 쓴다
   try {
-    if (prev) {
-      const applied = (await api('GET', 'saves/' + prev.key)).applied;
-      delete pending[sig]; writePending(pending);
-      if (!applied) key = prev.key; // 반영되지 않았으면 같은 키로 다시 보낸다
-      else if (!task || task.rev === prev.rev + 1) { console.log('지난번 실행 때 이미 반영되어 있었습니다. 다시 저장하지 않았습니다.'); return null; }
-      else console.log('지난번 실행은 반영되었지만 그 뒤 업무가 바뀌었습니다. 지금 상태에 새로 저장합니다.');
+    if (prev && !AGAIN) {
+      const r = await api('GET', 'saves/' + prev.key);
+      if (r.applied) {
+        delete pending[sig]; writePending(pending);
+        console.log(`지난번 실행(응답을 받지 못함)은 반영되어 있었습니다. 이번에는 다시 저장하지 않았습니다.${r.summary ? '\n  당시 결과: ' + r.summary : ''}`);
+        if (r.voided) console.log('  그 뒤 이 결과는 효력을 잃었습니다. thread show로 현재 상태를 확인해 주세요.');
+        else if (task && r.task_rev !== null && r.task_rev !== prev.rev + 1) console.log('  그 뒤 업무가 바뀌었습니다. thread show로 현재 상태를 확인하고, 같은 내용을 새로 저장하려면 --again을 붙여 다시 실행해 주세요.');
+        return null;
+      }
     }
-    return await api(method, apiPath, body, key);
+    if (prev && AGAIN) { key = 'cli-' + crypto.randomUUID(); }
+    const out = await api(method, apiPath, body, key);
+    if (prev) { delete pending[sig]; writePending(pending); }
+    return out;
   } catch (e) {
     if (e.network) {
       pending[sig] = { key, rev: task ? task.rev : null }; writePending(pending);
       fail('서버에 연결하지 못했습니다. 반영 여부가 확인되지 않았습니다. 같은 명령을 다시 실행하면 중복 없이 처리됩니다.', 2);
     }
+    if (prev) { delete pending[sig]; writePending(pending); }
     throw e;
   }
 }
@@ -168,6 +183,7 @@ const CMD = {
   },
   async show({ pos }) {
     const t = await resolveTask(pos[0]);
+    markSeen(t);
     printTask(t);
     console.log(`  상위 요구사항 id ${t.requirement.id} · 프로젝트 id ${t.project.id}`);
     console.log(`\n목표: ${t.goal}\n진행 상황: ${t.current_state}\n완료 조건(현행 기준 ${t.criteria_version}차):`);
@@ -224,6 +240,11 @@ const CMD = {
   async verify({ pos, opt }) {
     const t = await resolveTask(pos[0]);
     if (!['pass', 'fail'].includes(pos[1])) fail('결과를 pass 또는 fail로 적어 주세요.');
+    const seen = readSeen()[URL_BASE + '|' + t.id];
+    if (!seen) fail(`먼저 thread show로 이 업무의 완료 조건과 구현 보고를 확인해 주세요. 확인한 내용에 대한 결과만 남길 수 있습니다: ${t.title}`);
+    if (seen.criteria_version !== t.criteria_version || seen.latest_impl !== (t.latest_impl || null)) {
+      fail(`마지막으로 확인(show)한 뒤 ${seen.criteria_version !== t.criteria_version ? '완료 조건이 바뀌었습니다' : '구현이 다시 보고되었습니다'}. thread show로 다시 확인한 뒤 결과를 남겨 주세요: ${t.title}`);
+    }
     const proof = gitProof(opt, t.track === 'check') || {};
     let evidence = opt.evidence || '';
     if (opt.test) {
@@ -231,7 +252,7 @@ const CMD = {
       if (pos[1] === 'pass' && !r.ok) fail('시험이 모두 통과하지 않았는데 통과로 남길 수 없습니다. fail로 남겨 주세요.');
       Object.assign(proof, r.counts || {}); evidence = evidence || r.text;
     }
-    const out = await write('POST', `tasks/${t.id}/records`, { kind: 'func', outcome: pos[1], body: pos[2], evidence, proof: Object.keys(proof).length ? proof : undefined, criteria_version: t.criteria_version, seen_impl: t.latest_impl }, t);
+    const out = await write('POST', `tasks/${t.id}/records`, { kind: 'func', outcome: pos[1], body: pos[2], evidence, proof: Object.keys(proof).length ? proof : undefined, criteria_version: seen.criteria_version, seen_impl: seen.latest_impl }, t);
     if (out) console.log(`${out.saved.summary} ${t.title}`);
   },
   async 'request-review'({ pos, opt }) {

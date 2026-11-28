@@ -10,7 +10,7 @@ const send = (s, u, method, path, body, key) => {
   const m = /^tasks\/([^/]+)\/records$/.exec(path);
   if (m && body && typeof body === 'object' && ['func', 'field', 'deploy'].includes(body.kind) && !('seen_impl' in body) && s.tasks[m[1]]) {
     const t = s.tasks[m[1]];
-    const r = s.records.filter((x) => x.task_id === t.id && x.kind === 'impl' && x.criteria_version === t.criteria_version).sort((a, b) => (a.at < b.at ? 1 : -1))[0];
+    const r = s.records.filter((x) => x.task_id === t.id && x.kind === 'impl' && x.criteria_version === t.criteria_version).pop();
     body = Object.assign({ seen_impl: r ? r.id : null }, body);
   }
   return core.handle(s, { method, path, userId: u, body, idemKey: key });
@@ -421,4 +421,56 @@ test('같은 저장을 다시 보내면 결과는 그대로, 업무 내용은 �
   assert.equal(again.body.replayed, true);
   assert.equal(again.body.task.title, '바뀐 제목');
   assert.ok(JSON.stringify(s.idem).length < 2000);
+});
+
+// ── 7차 디자인 검토에서 나온 반례
+test('요청받지 않은 사람이 검증 결과를 남겨도 업무가 업무 담당자에게 돌아가고 다음 조치가 맞게 바뀐다', () => {
+  const s = mk();
+  const r = send(s, 'u_dev', 'POST', 'tasks/t010/records', { kind: 'func', outcome: 'pass', body: '확인', evidence: 'x', criteria_version: 1 }, 'a');
+  assert.equal(r.body.task.next_owner.id, 'ai_claude');
+  assert.ok(r.body.task.next_action.includes('완료 처리'));
+  assert.equal(r.body.task.can_complete, true);
+});
+
+test('검증 요청은 요청 기록으로 남고 단계에 요청됨으로 보이며, 완료하면 진행 상황이 갱신된다', () => {
+  const s = mk();
+  const r = send(s, 'u_me', 'POST', 'tasks/t4/records', { kind: 'note', body: '보냄', rev: s.tasks.t4.rev, handoff: { next_owner_id: 'u_jisu1', next_action: '검수한다', purpose: 'review' } }, 'a');
+  assert.equal(r.body.task.records[0].kind, 'review_req');
+  assert.equal(r.body.task.stages[0].text, '요청됨');
+  send(s, 'u_jisu1', 'POST', 'tasks/t4/records', { kind: 'func', outcome: 'pass', body: '확인', evidence: 'x', criteria_version: 1 }, 'b');
+  const d = send(s, 'u_me', 'PATCH', 'tasks/t4', { rev: s.tasks.t4.rev, fields: { status: 'done' } }, 'c');
+  assert.equal(d.body.task.current_state, '완료 처리되었다.');
+});
+
+// ── 9차 독립 검증에서 나온 반례
+test('같은 시각에 들어온 검증과 구현 재보고도 저장된 차례로 판단한다', () => {
+  const s = mk();
+  const at = Date.parse('2026-11-28T07:00:00Z');
+  const put = (u, body, key) => core.handle(s, { method: 'POST', path: 'tasks/t6/records', userId: u, body, idemKey: key, now: at });
+  put('u_dev', { kind: 'impl', body: '1차', criteria_version: 1 }, 'a');
+  const seen = s.records[s.records.length - 1].id;
+  assert.equal(put('u_jisu1', { kind: 'func', outcome: 'pass', body: '확인', evidence: 'x', criteria_version: 1, seen_impl: seen }, 'b').status, 200);
+  put('u_dev', { kind: 'impl', body: '2차', criteria_version: 1 }, 'c');
+  assert.equal(get(s, 'u_me', 'tasks/t6').body.task.stages[1].state, 'redo');
+  assert.equal(send(s, 'u_me', 'PATCH', 'tasks/t6', { rev: s.tasks.t6.rev, fields: { status: 'done' } }, 'd').status, 422);
+});
+
+test('검증자에게 업무를 인계하면 그 검증이 효력을 잃는다는 것을 결과와 변경 목록이 알린다', () => {
+  const s = mk();
+  send(s, 'u_dev', 'POST', 'tasks/t6/records', { kind: 'impl', body: '구현', criteria_version: 1 }, 'a');
+  send(s, 'u_jisu1', 'POST', 'tasks/t6/records', { kind: 'func', outcome: 'pass', body: '확인', evidence: 'x', criteria_version: 1 }, 'b');
+  const r = send(s, 'u_dev', 'POST', 'tasks/t6/records', { kind: 'note', body: '넘김', rev: s.tasks.t6.rev, handoff: { next_owner_id: 'u_jisu1', next_action: '이어서 한다', purpose: 'work' } }, 'c');
+  assert.deepEqual(r.body.saved.voided, ['제3자 기능 검증']);
+  assert.ok(r.body.saved.summary.includes('재검증이 필요합니다'));
+  assert.ok(s.changes[s.changes.length - 1].text.includes('재검증 필요'));
+});
+
+test('끊긴 저장의 반영 여부를 물으면 그 결과가 아직 유효한지도 함께 답한다', () => {
+  const s = mk();
+  send(s, 'u_dev', 'POST', 'tasks/t6/records', { kind: 'impl', body: '구현', criteria_version: 1 }, 'a');
+  send(s, 'u_jisu1', 'POST', 'tasks/t6/records', { kind: 'func', outcome: 'pass', body: '확인', evidence: 'x', criteria_version: 1 }, 'k');
+  assert.equal(get(s, 'u_jisu1', 'saves/k').body.voided, false);
+  send(s, 'u_dev', 'POST', 'tasks/t6/records', { kind: 'impl', body: '다시', criteria_version: 1 }, 'c');
+  const q = get(s, 'u_jisu1', 'saves/k').body;
+  assert.equal(q.applied, true); assert.equal(q.voided, true);
 });

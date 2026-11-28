@@ -430,3 +430,10 @@ a.ul { text-decoration: underline; text-decoration-color: var(--edge); text-unde
 .btn:disabled, .btn.primary:disabled, .btn.ghost:disabled { border: 1.5px dashed var(--edge); background: transparent; color: var(--ink-3); opacity: 1; }
 .rec-form .note.warn { background: var(--hold-bg); } .form fieldset .note.warn { background: var(--hold-bg); }
 .fl-main li span { font-weight: 600; color: var(--ink-2); }
+
+/* 디자인 검토 7차 반영 */
+.asof { display: block; margin-top: 4px; font-weight: 400; }
+.row.start { justify-content: flex-start; }
+.next-box .btn:not(.dark) { background: transparent; color: var(--mark-ink); border-color: var(--mark-ink); }
+.btn .sub { opacity: 1; color: var(--ink-2); } .btn:hover .sub { color: inherit; }
+.fbtn.zero { border-style: dashed; }

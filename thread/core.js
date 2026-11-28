@@ -11,7 +11,7 @@
 
   const STATUS = { todo: '시작 전', doing: '진행 중', blocked: '막힘', hold: '보류', done: '완료' };
   const KINDS = {
-    note: '메모', impl: '구현 완료 보고', func: '제3자 기능 검증', field: '실사용자 검증',
+    review_req: '검증·검수 요청', note: '메모', impl: '구현 완료 보고', func: '제3자 기능 검증', field: '실사용자 검증',
     deploy: '운영 배포', decision: '결정', handoff: '인계', edit: '수정',
   };
   const STAGES = [
@@ -97,6 +97,7 @@
         restricted: null, decision: null, track: 'build', workers: [], handoff_from: null, handed_at: null, rev: 1, updated_at: ago(24),
       }, o);
       const tk = tasks[o.id];
+      tk.state_at = tk.updated_at;
       if (tk.handoff_from && tk.handoff_from !== tk.assignee_id && !tk.workers.includes(tk.handoff_from)) tk.workers = tk.workers.concat([tk.handoff_from]);
       if (!tasks[o.id].criteria_log.length) {
         tasks[o.id].criteria_log = [{ version: 1, items: tasks[o.id].done_criteria.slice(), at: ago(120), by: 'u_me' }];
@@ -411,25 +412,28 @@
     task.assignee_id = to;
   }
   const latestImplId = (state, task) => {
-    const r = state.records.filter((x) => x.task_id === task.id && x.kind === 'impl' && x.criteria_version === task.criteria_version).sort((a, b) => (a.at < b.at ? 1 : -1))[0];
-    return r ? r.id : null;
+    const p = lastImplPos(state, task);
+    return p >= 0 ? state.records[p].id : null;
   };
-  const lastImplAt = (state, task) => state.records.filter((x) => x.task_id === task.id && x.kind === 'impl' && x.criteria_version === task.criteria_version).map((x) => x.at).sort().pop() || '';
+  // 순서는 저장된 차례로 판단한다. 같은 밀리초에 들어온 기록도 차례가 있다.
+  const lastImplPos = (state, task) => { let p = -1; state.records.forEach((x, i) => { if (x.task_id === task.id && x.kind === 'impl' && x.criteria_version === task.criteria_version) p = i; }); return p; };
   function stagesOf(state, task) {
     const recs = state.records.filter((r) => r.task_id === task.id);
-    const lastImpl = recs.filter((r) => r.kind === 'impl' && r.criteria_version === task.criteria_version).map((r) => r.at).sort().pop() || '';
+    const lastImpl = lastImplPos(state, task);
     return stageDefs(task).map((s) => {
-      const mine = recs.filter((r) => r.kind === s.key).sort((a, b) => (a.at < b.at ? 1 : -1));
+      const mine = recs.filter((r) => r.kind === s.key).reverse();
       let cur = mine.find((r) => r.criteria_version === task.criteria_version) || null;
       let prev = mine.find((r) => r.criteria_version < task.criteria_version) || null;
       let why = '';
-      if (cur && s.key !== 'impl' && cur.at < lastImpl) why = '구현이 다시 보고되어 이 결과는 효력이 없습니다. 다시 검증해야 합니다.';
+      if (cur && s.key !== 'impl' && state.records.indexOf(cur) < lastImpl) why = '구현이 다시 보고되어 이 결과는 효력이 없습니다. 다시 검증해야 합니다.';
       else if (cur && s.key === 'func' && didWork(state, task, cur.author_id)) why = '결과를 남긴 사람이 이 업무를 맡게 되어 이 결과는 효력이 없습니다. 맡지 않은 사람이 다시 남겨야 합니다.';
       if (why) { prev = cur; cur = null; }
       const st = cur ? cur.outcome : why ? 'redo' : 'none';
       const redoText = task.track === 'check' ? '재검수 필요' : '재검증 필요';
+      const asked = s.key === 'func' && st !== 'pass' && st !== 'fail' && task.handoff_kind === 'review' && task.next_owner_id && task.next_owner_id !== task.assignee_id && task.status !== 'done';
       return {
-        key: s.key, label: s.label, state: st, text: st === 'redo' ? redoText : s[st],
+        requested_to: asked ? pubUser(state, task.next_owner_id) : null,
+        key: s.key, label: s.label, state: st, text: st === 'redo' ? redoText : asked ? '요청됨' : s[st],
         current: cur ? { record_id: cur.id, summary: cur.body.split(/(?<=[.。!?])\s/)[0].slice(0, 120), at: cur.at, by: pubUser(state, cur.author_id), evidence: cur.evidence, proof: proofView(cur.proof), evidence_level: evidenceLevel(cur) } : null,
         previous: prev ? { record_id: prev.id, at: prev.at, version: prev.criteria_version, text: s[prev.outcome], outcome: prev.outcome, void_reason: why } : null,
       };
@@ -459,6 +463,8 @@
     const d = t.decision;
     return Object.assign(base, {
       goal: t.goal, done_criteria: t.done_criteria.slice(), rev: t.rev,
+      state_at: t.state_at || null, records_after_state: t.state_at ? state.records.filter((r) => r.task_id === t.id && r.at > t.state_at && r.kind !== 'edit').length : 0,
+      can_complete: t.status !== 'done' && !(t.decision && !t.decision.chosen) && stagesOf(state, t).some((x) => x.key === 'func' && x.state === 'pass') && !stagesOf(state, t).some((x) => x.state === 'fail'),
       latest_impl: latestImplId(state, t),
       criteria_log: t.criteria_log.map((c) => ({ version: c.version, items: c.items.slice(), at: c.at, by: pubUser(state, c.by) })),
       rationale: t.rationale.map((r) => {
@@ -483,7 +489,7 @@
       stages: stagesOf(state, t),
       records: state.records.filter((r) => r.task_id === t.id).sort((a, b) => (a.at < b.at ? 1 : -1)).map((r) => ({
         void: r.criteria_version === t.criteria_version && ['func', 'field', 'deploy'].includes(r.kind) && stageDefs(t).some((x) => x.key === r.kind)
-          && ((lastImplAt(state, t) && r.at < lastImplAt(state, t)) || (r.kind === 'func' && didWork(state, t, r.author_id))),
+          && (state.records.indexOf(r) < lastImplPos(state, t) || (r.kind === 'func' && didWork(state, t, r.author_id))),
         id: r.id, kind: r.kind, kind_label: kindLabel(t, r.kind), is_stage: stageDefs(t).some((x) => x.key === r.kind), outcome: r.outcome, body: r.body, evidence: r.evidence, proof: proofView(r.proof), evidence_level: evidenceLevel(r),
         criteria_version: r.criteria_version, is_current_criteria: r.criteria_version === t.criteria_version,
         at: r.at, author: pubUser(state, r.author_id),
@@ -670,7 +676,7 @@
       ho = { to, act, purpose };
     }
     const voids = kind === 'impl' ? stagesOf(state, task).filter((x) => x.key !== 'impl' && ['pass', 'fail'].includes(x.state)).map((x) => x.label) : [];
-    const rec = { id: nextId(state, 'c'), task_id: task.id, author_id: uid, kind: kind === 'note' && ho ? 'handoff' : kind, outcome, body: text, evidence, proof, criteria_version: task.criteria_version, at: now };
+    const rec = { id: nextId(state, 'c'), task_id: task.id, author_id: uid, kind: kind === 'note' && ho ? (ho.purpose === 'review' ? 'review_req' : 'handoff') : kind, outcome, body: text, evidence, proof, criteria_version: task.criteria_version, at: now };
     state.records.push(rec);
     task.updated_at = now; task.rev += 1;
     const stage = defs.find((s) => s.key === kind);
@@ -681,13 +687,13 @@
       task.status = 'doing'; task.next_owner_id = task.assignee_id;
       task.next_action = kind === 'impl' ? '다시 구현한 내용의 검증을 요청한다' : `${stage.label} 실패 원인을 확인하고 고친 뒤 다시 검증을 요청한다`;
       task.current_state = kind === 'impl' ? '완료 후 구현이 다시 보고되어 다시 열렸다. 이전 검증 결과는 효력이 없다.' : `완료 후 ${stage.label}에서 실패해 다시 열렸다.`;
-      task.handoff_from = uid; task.handed_at = now; task.handoff_kind = 'reopen';
+      task.handoff_from = uid; task.handed_at = now; task.handoff_kind = 'reopen'; task.state_at = now;
     }
     let returned = false;
-    if (!ho && !reopened && kind === 'func' && task.next_owner_id === uid && task.assignee_id && task.assignee_id !== uid && task.status !== 'done') {
+    if (!ho && !reopened && kind === 'func' && task.assignee_id && task.assignee_id !== uid && task.status !== 'done') {
       returned = true;
       task.next_owner_id = task.assignee_id; task.handoff_from = uid; task.handed_at = now; task.handoff_kind = 'result';
-      task.next_action = outcome === 'pass' ? `${stage.label} 결과를 확인하고 다음 단계를 진행한다` : `${stage.label}에서 지적된 내용을 보완하고 다시 요청한다`;
+      task.next_action = outcome === 'pass' ? `${stage.label} 통과를 확인하고 업무를 완료 처리한다` : `${stage.label}에서 지적된 내용을 보완하고 다시 요청한다`;
     }
     if (ho && !reopened) {
       task.handoff_kind = ho.purpose;
@@ -697,12 +703,12 @@
     }
     // 사람이 알아야 할 변화만 변경 목록에 올린다. 단순 메모는 업무 안에만 남는다.
     const moved = ho && !reopened ? (ho.purpose === 'work' ? `${nameOf(state, ho.to)} 님에게 인계` : `${nameOf(state, ho.to)} 님에게 ${task.track === 'check' ? '검수' : '검증'} 요청`) : returned ? `${nameOf(state, task.assignee_id)} 님에게 결과 회신` : '';
-    const what = [stage ? `${stage.label}: ${stage[outcome]}` : '', voids.length ? `${voids.join(', ')} 재검증 필요` : '', reopened ? '완료가 풀림' : '', moved].filter(Boolean).join('. ');
+    const what = [stage ? `${stage.label}: ${stage[outcome]}` : '', reopened ? '완료가 풀림' : '', moved].filter(Boolean).join('. ');
     if (what) logChange(state, task, what, uid, now);
     const ag = state.agents.find((a) => a.id === uid && a.task_id === task.id);
     if (ag) { ag.last_result = text; ag.last_result_at = now; ag.last_polled_at = now; ag.connected = true; }
     return ok({
-      saved: { record_id: rec.id, summary: (kind === 'impl' ? '구현 완료 보고가 기록되었습니다.' : stage ? `${stage.label} 결과가 ‘${stage[outcome]}’${ro(stage[outcome])} 기록되었습니다.` : '기록 1건이 추가되었습니다.') + (voids.length ? ` ${voids.join(', ')} 결과는 효력을 잃어 다시 검증해야 합니다.` : '') + (reopened ? ' 업무가 완료에서 진행 중으로 돌아갔습니다.' : '') + (returned ? ` 업무가 담당자 ${nameOf(state, task.assignee_id)} 님에게 돌아갔습니다.` : '') + (ho && !reopened ? (ho.purpose === 'work' ? ` 업무 담당자와 다음 조치 담당자가 모두 ${nameOf(state, ho.to)} 님으로 변경되었습니다.` : ` ${nameOf(state, ho.to)} 님에게 ${task.track === 'check' ? '검수를' : '검증을'} 요청했습니다.`) : '') },
+      saved: { record_id: rec.id, summary: (kind === 'impl' ? '구현 완료 보고가 기록되었습니다.' : stage ? `${stage.label} 결과가 ‘${stage[outcome]}’${ro(stage[outcome])} 기록되었습니다.` : '기록 1건이 추가되었습니다.') + (reopened ? ' 업무가 완료에서 진행 중으로 돌아갔습니다.' : '') + (returned ? ` 다음 조치 담당자가 업무 담당자 ${nameOf(state, task.assignee_id)} 님으로 변경되었습니다.` : '') + (ho && !reopened ? (ho.purpose === 'work' ? ` 업무 담당자와 다음 조치 담당자가 모두 ${nameOf(state, ho.to)} 님으로 변경되었습니다.` : ` ${nameOf(state, ho.to)} 님에게 ${task.track === 'check' ? '검수를' : '검증을'} 요청했습니다.`) : '') },
       task: taskDetail(state, task, uid),
     });
   }
@@ -764,6 +770,8 @@
     if (next.status === 'done' && task.status !== 'done') { for (let i = changes.length - 1; i >= 0; i--) if (['next_action', 'next_owner_id'].includes(changes[i].field)) changes.splice(i, 1); }
     if (!changes.length) return ok({ saved: { summary: '바뀐 항목이 없어 저장하지 않았습니다.', changes: [] }, task: taskDetail(state, task, uid) });
     if (next.status === 'done' && task.status !== 'done') { next.next_owner_id = null; next.next_action = ''; } // 완료된 업무에는 다음 조치가 없다
+    if (next.status === 'done' && task.status !== 'done' && next.current_state === task.current_state) next.current_state = '완료 처리되었다.';
+    if (next.current_state !== task.current_state) next.state_at = now;
     const moved0 = next.next_owner_id !== task.next_owner_id && next.next_owner_id;
     if (moved0) next.handoff_kind = 'work';
     if (moved0) { next.handoff_from = uid; next.handed_at = now; next.workers = (task.workers || []).slice(); passWork(next, next.next_owner_id); }
@@ -810,6 +818,7 @@
       criteria_log: [{ version: 1, items: criteria.slice(), at: now, by: uid }], current_state: '아직 시작하지 않음.', rationale: [],
       restricted: null, decision: null, track, workers: [], handoff_from: null, handed_at: null, rev: 1, updated_at: now,
     };
+    state.tasks[id].state_at = now;
     logChange(state, state.tasks[id], '업무 등록', uid, now);
     return ok({ saved: { summary: '업무가 등록되었습니다.', task_id: id }, task: taskDetail(state, state.tasks[id], uid) });
   }
@@ -856,7 +865,7 @@
     if (note.length > 500) return err(422, '결정 메모는 500자까지 입력할 수 있습니다.');
     const opt = d.options.find((o) => o.id === body.option);
     if (!opt) return err(422, '선택지를 골라 주세요.');
-    const ownerBefore = task.assignee_id;
+    const ownerBefore = task.assignee_id, statusBefore = task.status;
     d.chosen = opt.id; d.chosen_at = now;
     task.next_owner_id = opt.next_owner_id; task.next_action = opt.next_action; passWork(task, opt.next_owner_id); task.handoff_kind = 'work';
     task.handoff_from = uid; task.handed_at = now;
@@ -866,6 +875,7 @@
     logChange(state, task, `결정: ${opt.label}`, uid, now);
     const dch = [{ field: 'decision', label: '결정', from: '', to: opt.label }, { field: 'next_owner_id', label: '다음 조치 담당자', from: '', to: nameOf(state, task.next_owner_id) }, { field: 'next_action', label: '다음 조치', from: '', to: task.next_action }];
     if (task.assignee_id !== ownerBefore) dch.push({ field: 'assignee_id', label: '업무 담당자', from: '', to: nameOf(state, task.assignee_id) });
+    if (task.status !== statusBefore) dch.push({ field: 'status', label: '상태', from: STATUS[statusBefore], to: STATUS[task.status] });
     return ok({ saved: { summary: '결정이 반영되었습니다.', changes: dch }, task: taskDetail(state, task, uid) });
   }
 
@@ -883,7 +893,14 @@
       if (!state.seen[uid] || until > state.seen[uid]) state.seen[uid] = until;
       return home(state, uid);
     }
-    if (m === 'GET' && p[0] === 'saves' && p[1]) return ok({ applied: has(state.idem, uid + ':' + p[1]) });
+    if (m === 'GET' && p[0] === 'saves' && p.length === 2) {
+      if (!has(state.idem, uid + ':' + p[1])) return ok({ applied: false });
+      const prev = JSON.parse(state.idem[uid + ':' + p[1]]);
+      const t = prev.task_id && has(state.tasks, prev.task_id) ? state.tasks[prev.task_id] : null;
+      const rid = prev.saved && prev.saved.record_id;
+      const rec = t && rid && canSee(state, t, uid) ? taskDetail(state, t, uid).records.find((r) => r.id === rid) : null;
+      return ok({ applied: true, summary: (prev.saved && prev.saved.summary) || '', voided: !!(rec && rec.void), task_rev: t && canSee(state, t, uid) ? t.rev : null });
+    }
     if (m === 'GET' && p[0] === 'projects' && p.length === 2) return projectView(state, uid, p[1]);
     if (m === 'GET' && p[0] === 'search') return search(state, uid, req.query && req.query.q);
     if (m === 'GET' && p[0] === 'agents') return agentsView(state, uid);
@@ -905,10 +922,25 @@
       // 볼 수 없는 업무는 없는 업무와 똑같이 응답한다.
       if (!canSee(state, task, uid)) return err(404, '업무를 찾을 수 없습니다.');
       if (m === 'GET' && p.length === 2) return ok({ task: taskDetail(state, task, uid) });
-      if (m === 'PATCH' && p.length === 2) return editTask(state, uid, task, req.body, now);
-      if (m === 'POST' && p.length === 3 && p[2] === 'records') return addRecord(state, uid, task, req.body, now);
-      if (m === 'POST' && p.length === 3 && p[2] === 'decision') return decide(state, uid, task, req.body, now);
-      if (m === 'POST' && p.length === 3 && p[2] === 'decision-request') return requestDecision(state, uid, task, req.body, now);
+      const counted = stagesOf(state, task).filter((x) => ['pass', 'fail'].includes(x.state)).map((x) => x.key);
+      let res = null;
+      if (m === 'PATCH' && p.length === 2) res = editTask(state, uid, task, req.body, now);
+      else if (m === 'POST' && p.length === 3 && p[2] === 'records') res = addRecord(state, uid, task, req.body, now);
+      else if (m === 'POST' && p.length === 3 && p[2] === 'decision') res = decide(state, uid, task, req.body, now);
+      else if (m === 'POST' && p.length === 3 && p[2] === 'decision-request') res = requestDecision(state, uid, task, req.body, now);
+      if (res) {
+        if (res.status === 200 && res.body.saved) {
+          const lost = stagesOf(state, task).filter((x) => x.state === 'redo' && counted.includes(x.key)).map((x) => x.label);
+          if (lost.length) {
+            res.body.saved.voided = lost;
+            res.body.saved.summary = (res.body.saved.summary || '') + ` ${lost.join(', ')} 결과는 효력을 잃으며, 재검증이 필요합니다.`;
+            if (res.body.saved.changes) res.body.saved.changes.push({ field: 'voided', label: lost.join(', '), from: '', to: '효력 없음 · 재검증 필요' });
+            logChange(state, task, `${lost.join(', ')} 재검증 필요`, uid, now);
+            res.body.task = taskDetail(state, task, uid);
+          }
+        }
+        return res;
+      }
     }
     return err(404, '요청한 항목을 찾을 수 없습니다.');
   }
