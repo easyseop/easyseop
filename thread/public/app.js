@@ -424,6 +424,7 @@
     if (k === 'func' && !t.decision_open && t.next_owner && t.next_owner.id !== S.viewer && t.assignee && t.assignee.id !== S.viewer && after === 'keep' && t.status !== 'done') will.push(`다음 조치 담당자가 업무 담당자 ${t.assignee.name}(${t.assignee.team}) 님으로 변경됩니다.`);
     if (stage && t.status === 'done' && (k === 'impl' || oc === 'fail')) will.push('업무가 완료에서 진행 중으로 돌아갑니다.');
     if (k === 'func' && !t.decision_open && after === 'keep' && t.next_owner && t.next_owner.id === S.viewer && t.assignee && t.assignee.id !== S.viewer && t.status !== 'done') will.push(`다음 조치 담당자가 업무 담당자 ${t.assignee.name}(${t.assignee.team}) 님으로 변경됩니다.`);
+    if (k !== 'func' && k === t.review_stage && after === 'keep' && t.next_owner && t.next_owner.id === S.viewer && t.assignee && t.assignee.id !== S.viewer && t.status !== 'done' && !t.decision_open) will.push(`다음 조치 담당자가 업무 담당자 ${t.assignee.name}(${t.assignee.team}) 님으로 변경됩니다.`);
     const fs = t.stages.find((x) => x.key === 'func'), verifier = fs && fs.current && ['pass', 'fail'].includes(fs.state) ? fs.current.by : null;
     const toSel = S.ui.to;
     if (after === 'work' && k !== 'func' && verifier && toSel === verifier.id) will.push(`${verifier.name}(${verifier.team}) 님이 남긴 ${fs.label} 결과는 효력을 잃으며, 재검증이 필요합니다.`);
@@ -440,7 +441,7 @@
       <div class="pair"><label>시험 통과 건수 <small>(생략 가능)</small><input id="r-tp" name="tp" type="number" min="0" value="${esc(S.ui.tp || '')}"></label>
         <label>시험 전체 건수 <small>(생략 가능)</small><input id="r-tt" name="tt" type="number" min="1" value="${esc(S.ui.tt || '')}"></label></div>` : ''}
       ${!canPass ? '' : `<fieldset class="wide"><legend>저장 후 인계</legend>
-        <label class="radio"><input type="radio" name="after" id="r-keep" value="keep" ${after === 'keep' ? 'checked' : ''} data-act="rec-after">${k === 'func' && t.assignee && t.assignee.id !== S.viewer && t.status !== 'done' && !t.decision_open ? '업무 담당자에게 회신' : '인계하지 않음'}</label>
+        <label class="radio"><input type="radio" name="after" id="r-keep" value="keep" ${after === 'keep' ? 'checked' : ''} data-act="rec-after">${(k === 'func' || (k === t.review_stage && t.next_owner && t.next_owner.id === S.viewer)) && t.assignee && t.assignee.id !== S.viewer && t.status !== 'done' && !t.decision_open ? '업무 담당자에게 회신' : '인계하지 않음'}</label>
         ${needs ? '' : `<label class="radio ${canReview ? '' : 'off'}"><input type="radio" name="after" id="r-review" value="review" ${after === 'review' ? 'checked' : ''} ${canReview ? '' : 'disabled'} data-act="rec-after">${esc(reviewName)} ${later ? '재요청' : '요청'}</label>`}
         <label class="radio"><input type="radio" name="after" id="r-work" value="work" ${after === 'work' ? 'checked' : ''} data-act="rec-after">업무 인계(업무 담당자 변경)</label>
         ${needs || canReview ? '' : `<p class="note warn">${esc(reviewName)}${eul(reviewName)} 요청할 수 있는 사람이 없습니다. 열람할 수 있는 사람이 모두 이 업무를 맡았던 사람입니다. 열람자 추가 기능은 준비 중이므로, 상태를 막힘으로 바꾸고 사유를 적어 주세요.</p>`}</fieldset>`}
@@ -494,7 +495,7 @@
         </section>
         <section class="panel" id="sec-verify" aria-labelledby="vf-h"><h2 id="vf-h">${t.track === 'check' ? '검수' : '검증 단계'}${t.criteria_version > 1 ? ` <span class="ver">현행 기준 ${t.criteria_version}차</span>` : ''}</h2>
           <ol class="stages ${t.stages.length === 1 ? 'single' : ''}">${(() => { let n = t.stages.length; while (n > 0 && t.stages[n - 1].state === 'none' && !t.stages[n - 1].previous) n--; if (t.stages.length - n < 2) n = t.stages.length; S.ui.stageCut = n; return t.stages.slice(0, n); })().map((s) => `<li class="sg sg-${s.state}"><div class="sg-top"><b>${esc(s.label)}</b>${stageChip(s)}</div>
-            ${s.requested_to ? `<p class="sg-by">${nm(s.requested_to)} 님에게 ${s.state === 'none' ? '' : '다시 '}요청됨</p>` : ''}
+            ${s.key === 'func' && s.state === 'pass' && t.track === 'build' && t.status !== 'done' && t.stages.some((x) => x.key === 'impl' && x.state !== 'pass') ? '<p class="sg-by">구현 완료 보고 전의 결과여서 완료 근거로 쓰이지 않음</p>' : ''}${s.requested_to ? `<p class="sg-by">${nm(s.requested_to)} 님에게 ${s.state === 'none' ? '' : '다시 '}요청됨</p>` : ''}
             ${s.current && s.state === 'fail' ? `<p class="sg-why">${esc(s.current.summary)}</p>` : ''}
             ${s.current ? `<p class="sg-ev">${proof(s.current)} <button class="link" data-act="goto" data-v="rec-${s.current.record_id}">기록 보기</button></p>` : ''}
             ${s.previous ? `<p class="sg-prev">${s.previous.void_reason ? `<b>직전 ‘${esc(s.previous.text)}’ 결과는 효력 없음</b>` : `종전 기준(${s.previous.version}차)에서는 ${esc(s.previous.text)}`} <button class="link" data-act="goto" data-v="rec-${s.previous.record_id}">기록 보기</button></p>` : ''}</li>`).join('')}${S.ui.stageCut < t.stages.length ? `<li class="sg sg-none rest" value="${S.ui.stageCut + 1}"><div class="sg-top"><b>${t.stages.slice(S.ui.stageCut).map((s) => esc(s.label)).join(' · ')}</b>${stageChip(t.stages[t.stages.length - 1])}</div></li>` : ''}</ol>
@@ -649,7 +650,7 @@
     const act = e.target.dataset.act;
     if ((S.pending || S.saving) && act) { paintFlash(); return; }
     if (act === 'pick') { S.ui.option = e.target.value; render().then(() => { const el = document.getElementById('opt-' + S.ui.option); if (el) el.focus({ preventScroll: true }); const w = document.getElementById('will'); if (w) w.scrollIntoView({ block: 'nearest' }); }); }
-    else if (act === 'rec-kind') { keepRec(); S.ui.kind = e.target.value; if (e.target.value === 'impl' && (!S.ui.after || S.ui.after === 'keep')) { S.ui.after = 'review'; S.ui.to = ''; S.ui.act = null; } else if (!['note', 'impl'].includes(e.target.value) && S.ui.after === 'review') { S.ui.after = 'keep'; S.ui.to = ''; S.ui.act = null; } render().then(() => document.getElementById('r-kind').focus()); }
+    else if (act === 'rec-kind') { keepRec(); if (S.ui.act && /(결과를 (검증|검수)하고 (검증|검수) 결과를 기록한다|다시 확인하고 결과를 기록한다)$/.test(S.ui.act)) S.ui.act = null; /* 손대지 않은 기본 요청 문구는 종류에 맞게 다시 채운다 */ S.ui.kind = e.target.value; if (e.target.value === 'impl' && (!S.ui.after || S.ui.after === 'keep')) { S.ui.after = 'review'; S.ui.to = ''; S.ui.act = null; } else if (!['note', 'impl'].includes(e.target.value) && S.ui.after === 'review') { S.ui.after = 'keep'; S.ui.to = ''; S.ui.act = null; } render().then(() => document.getElementById('r-kind').focus()); }
     else if (act === 'rec-outcome') { const fid = e.target.id; keepRec(); S.ui.outcome = e.target.value; render().then(() => { const el = document.getElementById(fid); if (el) el.focus({ preventScroll: true }); }); }
     else if (act === 'drop') S.dropNext = e.target.checked;
     else if (e.target.id === 'f-status') { document.getElementById('f-reason-wrap').hidden = !['blocked', 'hold'].includes(e.target.value); document.getElementById('f-reason-l').textContent = e.target.value === 'hold' ? '보류 사유' : '막힘 사유'; }

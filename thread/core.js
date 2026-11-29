@@ -416,7 +416,7 @@
   const implMissing = (st, task) => task.track !== 'check' && !st.some((x) => x.key === 'impl' && x.state === 'pass');
   // 시스템이 만드는 다음 조치 문구들. 이 모양이 아니면 사람이 쓴 것으로 보고 고치지 않는다.
   const SYS_NEXT = [/통과를 확인하고 업무를 완료 처리한다$/, /통과를 확인하고 남은 조치를 정한다$/, /에서 지적된 내용을 보완하고 (.+ )?다시 요청한다$/, /실패 원인을 확인하고 고친 뒤 다시 검증을 요청한다$/,
-    /^다시 구현한 내용의 검증을 요청한다$/, /^구현 완료를 보고하고 .+ (다시 )?요청한다$/, /^바뀐 완료 조건을 반영해 구현 완료를 보고하고 .+ 요청한다$/, /^현행 기준으로 .+ 요청한다$/, /^제3자 (기능 검증을|검수를) 다시 요청한다$/];
+    /^다시 구현한 내용의 검증을 요청한다$/, /^구현 완료를 보고하고 제3자 기능 검증을 (다시 )?요청한다$/, /^바뀐 완료 조건을 반영해 구현 완료를 보고하고 제3자 기능 검증을 요청한다$/, /^현행 기준으로 제3자 (기능 검증을|검수를) 요청한다$/, /^제3자 (기능 검증을|검수를) 다시 요청한다$/];
   const stage_label = (defs, key) => (defs.find((d) => d.key === key) || {}).label || '검증';
   const stageDefs = (task) => (task.track === 'check' ? [Object.assign({}, STAGES[1], { label: '제3자 검수', pass: '검수 통과', fail: '반려', none: '미실시' })] : STAGES);
   const kindLabel = (task, kind) => { const d = stageDefs(task).find((x) => x.key === kind); return d ? (kind === 'impl' ? KINDS.impl : d.label) : KINDS[kind]; };
@@ -1001,7 +1001,7 @@
               task.next_action = na;
               const canDone = f.state === 'pass' && !bad && !noImpl;
               if (canDone) { task.handoff_kind = 'result'; task.handoff_from = uid; task.handed_at = now; }
-              else if (task.handoff_kind === 'result') { task.handoff_kind = f.state === 'redo' ? 'void' : f.state === 'none' ? 'criteria' : 'fail'; task.handoff_from = uid; task.handed_at = now; }
+              else if (task.handoff_kind === 'result' && !(f.state === 'pass' && !bad)) { task.handoff_kind = f.state === 'redo' ? 'void' : f.state === 'none' ? 'criteria' : 'fail'; task.handoff_from = uid; task.handed_at = now; }
               touched = true;
             }
           }
