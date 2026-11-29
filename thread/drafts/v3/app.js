@@ -265,25 +265,35 @@
   const SG_NAME = { impl: '구현', func: '제3자 검증', field: '실사용자 검증', deploy: '운영 배포' };
   const SG_WORD = { pass: '통과', fail: '실패', redo: '재검증 필요', part: '일부 통과', none: '미실시', na: '해당 없음' };
   function stageDots(r) {
-    if (!r.stages) return '';
+    if (!r.stages || r.stages.every((x) => x.state === 'na')) return ''; // 연결된 업무가 없으면 점도 없다
     return `<span class="rs" role="img" aria-label="${esc(r.stages.map((x) => `${SG_NAME[x.key]} ${SG_WORD[x.state]}`).join(', '))}">${r.stages.map((x) => `<i class="rs-d rs-${x.state}" title="${SG_NAME[x.key]}: ${SG_WORD[x.state]}"></i>`).join('')}</span>`;
   }
+  const uniq = (a) => a.filter((x, i) => a.indexOf(x) === i);
+  // 접힌 중간 목표에서도 숨기지 않는 요구사항: 막힘·보류, 실패·재검증 필요, 사유가 있는 업무, 내가 다음 조치 담당자인 업무.
+  const needsEye = (r) => ['blocked', 'hold'].includes(r.status) || r.tasks.some((t) => t.failing.length || (t.redo || []).length || (t.status !== 'done' && (t.blocked_reason || (t.next_owner && t.next_owner.id === S.viewer))));
+  // 요구사항 한 줄: 상태 · 제목 · (실패·재검증) · 단계 점 · 다음에 움직일 사람. 업무와 다음 조치는 눌러서 본다. 막힘·보류 사유와 열람 제한 건수는 늘 보인다.
   function reqRow(r, focus, later) {
-    const single = r.tasks.length === 1 && r.tasks[0].title.replace(/\s/g, '') === r.title.replace(/\s/g, '') ? r.tasks[0] : null;
-    const tail = (t) => (t.status === 'done' ? '' : `<div class="t-next">${nextLine(t, true)}</div>${t.blocked_reason ? `<p class="t-reason">${reasonLine(t)}</p>` : ''}`);
-    const cls = `req ${r.status === 'done' ? 'is-done' : ''} ${focus === r.id ? 'focus' : ''}`;
-    if (single) {
-      return `<li class="${cls}" id="req-${r.id}" data-status="${r.status}">
-        <div class="trow lead ${single.status === 'done' ? 'is-done' : ''}"><div class="t-what">${stMark(r.status)}<span class="t-ttl"><h4><a href="#task-${single.id}">${esc(r.title)}</a></h4>${flags(single)}</span></div>${tail(single)}</div></li>`;
-    }
-    const same = r.tasks.length > 0 && r.tasks.every((t) => t.status === r.status); // 요구사항과 상태가 같으면 업무 줄에서는 되풀이하지 않는다
+    const n = r.tasks.length, open = n > 0 && (focus === r.id || !!(S.ui.reqs && S.ui.reqs[r.id]));
+    const live = r.tasks.filter((t) => t.status !== 'done');
+    const owners = [];
+    live.forEach((t) => { if (t.next_owner && !owners.some((u) => u.id === t.next_owner.id)) owners.push(t.next_owner); });
+    owners.sort((a, b) => (b.id === S.viewer) - (a.id === S.viewer));
+    const whoCell = !live.length ? '' : owners.length ? owners.slice(0, 2).map((u) => who(u, 'mini')).join('') + (owners.length > 2 ? `<span class="more-n">외 ${owners.length - 2}명</span>` : '') : who(null);
+    const fl = uniq(r.tasks.flatMap((t) => t.failing)).map((f) => `<span class="chip sg-fail">${icon('fail')}${esc(f)}</span>`).join('') + uniq(r.tasks.flatMap((t) => t.redo || [])).map((f) => `<span class="chip sg-redo">${icon('redo')}${esc(f)}</span>`).join('');
+    const reasons = live.filter((t) => t.blocked_reason).filter((t, i, a) => a.findIndex((x) => x.blocked_reason === t.blocked_reason && x.status === t.status) === i);
+    const single = n === 1 && r.tasks[0].title.replace(/\s/g, '') === r.title.replace(/\s/g, '');
+    const same = n > 0 && r.tasks.every((t) => t.status === r.status); // 요구사항과 상태가 같으면 업무 줄에서는 되풀이하지 않는다
     const tasks = r.tasks.map((t) => `
-      <li class="trow ${t.status === 'done' ? 'is-done' : ''}"><div class="t-what">${same ? '<i class="st-gap" aria-hidden="true"></i>' : stMark(t.status)}<span class="t-ttl"><a href="#task-${t.id}">${esc(t.title)}</a>${flags(t)}</span></div>${tail(t)}</li>`).join('');
-    return `<li class="${cls}" id="req-${r.id}" data-status="${r.status}">
-      <div class="req-head">${later ? `<span class="st st-none" title="후순위">${icon('none')}<span class="sr">후순위</span></span>` : stMark(r.status)}<h4>${esc(r.title)}</h4>${stageDots(r)}</div>
+      <li class="trow ${t.status === 'done' ? 'is-done' : ''}"><div class="t-what">${same ? '<i class="st-gap" aria-hidden="true"></i>' : stMark(t.status)}<span class="t-ttl"><a href="#task-${t.id}">${single ? `<span class="sr">${esc(t.title)} </span>업무 열기` : esc(t.title)}</a>${n > 1 ? flags(t) : ''}</span></div>${t.status === 'done' ? '' : `<div class="t-next">${nextLine(t, true)}</div>${reasons.length > 1 && t.blocked_reason ? `<p class="t-reason">${reasonLine(t)}</p>` : ''}`}</li>`).join('');
+    return `<li class="req ${r.status === 'done' ? 'is-done' : ''} ${focus === r.id ? 'focus' : ''} ${needsEye(r) ? '' : 'calm'} ${open ? 'open' : ''}" id="req-${r.id}" data-status="${r.status}">
+      <div class="req-line">${later ? `<span class="st st-none" title="후순위">${icon('none')}<span class="sr">후순위</span></span>` : stMark(r.status)}
+        <div class="req-ttl"><h4>${n ? `<button class="req-tog" data-act="req" data-v="${r.id}" aria-expanded="${open}" aria-controls="reqm-${r.id}">${esc(r.title)}<span class="sr">, 업무 ${n}건</span></button>` : esc(r.title)}</h4>${fl}</div>
+        ${stageDots(r)}<span class="req-who">${whoCell}</span>
+        <span class="req-n" aria-hidden="true">${n ? `업무 ${n}건` : r.hidden_tasks || r.note ? '' : '연결된 업무 없음'}</span></div>
+      ${reasons.map((t) => `<p class="t-reason">${reasonLine(t)}</p>`).join('')}
       ${r.note ? `<p class="req-note">${esc(r.note)}</p>` : ''}
-      ${!tasks ? '' : r.status === 'done' && focus !== r.id ? `<details class="fold-s"><summary>업무 ${r.tasks.length}건</summary><ul class="tasks">${tasks}</ul></details>` : `<ul class="tasks">${tasks}</ul>`}
-      ${r.hidden_tasks ? `<p class="req-note lock">${icon('lock')}열람 제한 업무 ${r.hidden_tasks}건</p>` : (!tasks && !r.note ? '<p class="req-note">연결된 업무 없음</p>' : '')}</li>`;
+      ${r.hidden_tasks ? `<p class="req-note lock">${icon('lock')}열람 제한 업무 ${r.hidden_tasks}건</p>` : ''}
+      ${n ? `<ul class="tasks" id="reqm-${r.id}" ${open ? '' : 'hidden'}>${tasks}</ul>` : `${!r.hidden_tasks && !r.note ? '<span class="sr">연결된 업무 없음</span>' : ''}`}</li>`;
   }
   function viewProject(p, focus) {
     const all = p.milestones.flatMap((m) => m.requirements);
@@ -304,12 +314,10 @@
     // 브리핑: 들어오자마자 두 가지를 답한다 — 성공 조건까지 얼마나 남았나, 마지막으로 본 뒤 무엇이 달라졌나.
     // 문장은 지어 쓰지 않고 기록에서 계산한 것만 적는다.
     const hm = S.home, sc = hm && hm.since;
-    const n = (k) => all.filter((r) => r.status === k).length, remain = p.progress.total - p.progress.done;
+    const remain = p.progress.total - p.progress.done;
     const myDec = hm ? hm.decisions.filter((t) => t.project.id === p.id).length : 0, myHand = hm ? hm.handoffs.filter((t) => t.project.id === p.id).length : 0;
     const reqOf = new Map(); all.concat(p.later || []).forEach((r) => (r.tasks || []).forEach((t) => reqOf.set(t.id, r)));
     const groups = []; (sc ? sc.changes.filter((c) => c.project.id === p.id) : []).forEach((c) => { const r = reqOf.get(c.task_id); if (!r) return; let g = groups.find((x) => x.r.id === r.id); if (!g) { g = { r, items: [] }; groups.push(g); } g.items.push(c); });
-    const nCh = groups.reduce((a, g) => a + g.items.length, 0);
-    const parts = [['doing', '진행 중'], ['blocked', '막힘'], ['hold', '보류'], ['todo', '시작 전']].filter(([k]) => n(k)).map(([k, w]) => `<span class="bp bp-${k}">${icon(k)}${w} ${n(k)}</span>`).join('');
     // 프로젝트 화면 맨 위는 한 판이다: 남은 양(과 예상) 한 줄 → 진척 지도 → 마지막 확인 이후 달라진 것(접힘).
     const etaText = p.pace && p.pace.eta_days ? `지금 속도면 약 ${p.pace.eta_days >= 14 ? Math.round(p.pace.eta_days / 7) + '주' : p.pace.eta_days + '일'}` : '';
     const etaWhy = p.pace ? (p.pace.eta_days ? `최근 ${p.pace.window_days}일 동안 요구사항 ${p.pace.done_recent}개 완료 기준${p.pace.blocked ? ` · 막힘 ${p.pace.blocked}개가 풀려야 함` : ''}` : `최근 ${p.pace.window_days}일 동안 완료된 요구사항이 없어 예상할 수 없습니다`) : '';
@@ -317,7 +325,16 @@
         ${myDec + myHand ? `<a class="brief-me" href="#home">내 차례 ${myDec + myHand}건</a>` : ''}</p>`;
     const sinceLine = groups.length ? `<details class="brief-since"><summary>${sc && sc.at ? '마지막 확인 이후' : '최근'} 요구사항 <b>${groups.length}개</b>가 달라짐</summary>
           <ul class="gap">${groups.map((g) => `<li><button class="gap-row" data-act="goto" data-v="req-${g.r.id}">${chip(g.r.status)}<b class="clip">${esc(g.r.title)}</b><span class="gap-what clip">${esc(g.items[0].text)}${g.items.length > 1 ? ` <small>외 ${g.items.length - 1}건</small>` : ''}</span></button></li>`).join('')}</ul></details>` : '';
-    const brief = '';
+    // 목록: 지금 하는 중간 목표만 펼쳐 둔다. 끝난 것과 아직 오지 않은 것은 한 줄. 단, 막힘·보류·실패·내 차례인 요구사항은 접힌 중간 목표에서도 보인다.
+    const miles = p.milestones.map((m, i) => {
+      const rs = m.requirements.filter(show);
+      const d = m.requirements.filter((r) => r.status === 'done').length, st = stateOf(m);
+      if (f !== 'all' && !rs.length) return '';
+      const open = f !== 'all' ? true : S.ui.miles && m.id in S.ui.miles ? S.ui.miles[m.id] : st === 'current' || rs.some((r) => r.id === focus);
+      const eye = rs.filter(needsEye).length, rest = rs.length - eye;
+      return `<section class="mile ms-${st} ${open ? '' : 'closed'} ${eye ? '' : 'quiet'}" id="mile-${m.id}"><header><i class="no"><span class="sr">중간 목표 </span>${i + 1}</i><h3>${f === 'all' ? `<button class="mile-tog" data-act="mile" data-v="${m.id}" aria-expanded="${open}" aria-controls="mreqs-${m.id}">${esc(m.title)}</button>` : esc(m.title)}</h3>${st === 'current' ? '<em class="now">현재 위치</em>' : ''}<span class="count">${d}/${m.requirements.length} 완료</span>${f === 'all' ? '<i class="chev" aria-hidden="true"></i>' : ''}</header>
+          ${rs.length ? `<ul class="reqs" id="mreqs-${m.id}">${rs.map((r) => reqRow(r, focus)).join('')}${eye && rest && f === 'all' ? `<li class="rest"><button class="link" data-act="mile" data-v="${m.id}">나머지 요구사항 ${rest}개 보기</button></li>` : ''}</ul>` : `<p class="muted pad" id="mreqs-${m.id}">이 상태의 요구사항이 없습니다.</p>`}</section>`;
+    }).join('');
     return `
       <header class="page-head row"><div><h1>${esc(p.name)}${p.id === 'p0' ? ' <span class="tag">실제 개발 현황</span>' : ''}</h1>
         <p class="goal-line"><span>목표</span>${esc(p.goal)}</p></div></header>
@@ -325,16 +342,8 @@
       <div class="filters" role="group" aria-label="상태로 걸러 보기">
         <button class="fbtn ${f === 'all' ? 'on' : ''}" aria-pressed="${f === 'all'}" data-act="filter" data-v="all">전체 ${all.length}</button>
         ${counts.map(([k, c]) => `<button class="fbtn ${f === k ? 'on' : ''} ${c ? '' : 'zero'}" aria-pressed="${f === k}" data-act="filter" data-v="${k}">${icon(k)}${STATUS[k]} ${c}</button>`).join('')}
-        <span class="cols-head" aria-hidden="true">${icon('next')}다음 조치</span></div>
-      <div class="spine">
-      ${p.milestones.map((m, i) => {
-        const rs = m.requirements.filter(show);
-        const d = m.requirements.filter((r) => r.status === 'done').length, st = stateOf(m);
-        if (f !== 'all' && !rs.length) return '';
-        return `<section class="mile ms-${st}" id="mile-${m.id}"><header><i class="no"><span class="sr">중간 목표 </span>${i + 1}</i><h3>${esc(m.title)}</h3>${st === 'current' ? '<em class="now">현재 위치</em>' : ''}<span class="count">${d}/${m.requirements.length} 완료</span></header>
-          ${rs.length ? `<ul class="reqs">${rs.map((r) => reqRow(r, focus)).join('')}</ul>` : `<p class="muted pad">이 상태의 요구사항이 없습니다.</p>`}</section>`;
-      }).join('')}
-      </div>
+        <span class="rs-key" aria-hidden="true"><span class="rs"><i class="rs-d"></i><i class="rs-d"></i><i class="rs-d"></i><i class="rs-d"></i></span>순서대로 구현, 제3자 검증, 실사용자 검증, 운영 배포</span></div>
+      <div class="spine">${miles}</div>
       ${f !== 'all' && !all.some(show) ? `<div class="empty"><b>${STATUS[f]} 상태인 요구사항이 없습니다</b><p><button class="btn" data-act="filter" data-v="all">전체 보기</button></p></div>` : ''}
       <details class="later" ${focus && p.later.some((r) => r.id === focus) ? 'open' : ''}><summary>후순위 요구사항 ${p.later.length}개 <span>현재 범위 외 · 진척에서 제외</span></summary>
         <ul class="reqs">${p.later.map((r) => reqRow(r, focus, true)).join('')}</ul></details>`;
@@ -389,7 +398,7 @@
     return `<section class="panel confirm" aria-labelledby="cf-h"><h2 id="cf-h">저장 시 변경 내용</h2>
       ${rows.length ? `<div class="scroll-x"><table class="diff"><thead><tr><th>항목</th><th>지금</th><th>저장 후</th></tr></thead><tbody>
         ${rows.map((r) => `<tr><th>${esc(r.label)}</th><td class="from">${esc(r.from)}</td><td class="to">${esc(r.to)}</td></tr>`).join('')}</tbody></table></div>
-        ${notes.map((n) => `<p class="note">${esc(n)}</p>`).join('')}` : '<p class="muted">바뀐 항목이 없습니다.</p>'}
+        ${notes.length ? `<div class="note will ${notes.some((n) => /효력을 잃|종전 기준|미실시/.test(n)) ? 'warn' : ''}"><b>${icon('changes')}저장 시</b><ul>${notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul></div>` : ''}` : '<p class="muted">바뀐 항목이 없습니다.</p>'}
       ${noPass ? `<p class="note err" role="alert">${!t.may_complete ? `완료 처리는 업무 담당자와 프로젝트 책임자(${esc(t.project_owner ? t.project_owner.name : '')})만 할 수 있습니다.` : `${fst.state !== 'pass' ? `현행 기준 ${esc(fst.label)}${iga(fst.label)} ‘${esc(fst.text)}’ 상태여서` : t.decision_open ? '결정 대기 중이어서' : t.failing.length ? `${esc(t.failing.join(', '))} 상태여서` : '현행 기준의 구현 완료 보고가 없어'} 완료 처리할 수 없습니다.`}</p>` : ''}
       <div class="form-act"><button class="btn primary" data-act="edit-save" ${rows.length && !noPass ? '' : 'disabled'}>저장</button><button class="btn ghost" data-act="edit-back">수정 계속</button></div></section>`;
   }
@@ -401,21 +410,22 @@
         <p class="chosen">${icon('done')}<b>${esc(o.label)}</b></p><p class="muted">${who(d.owner)} 결정 · ${when(d.chosen_at)}</p></section>`;
     }
     const sel = S.ui.option, o = d.options.find((x) => x.id === sel);
+    // 순서: 질문 → (왜 막혀 있나) → 선택지와 그 결과 → 고르면 바뀌는 것 → 확정. 누가 언제 요청했는지는 머리 줄 끝으로 뺐다.
     return `<section class="panel decision ${d.can_decide ? '' : 'locked'}" id="sec-decide" aria-labelledby="dc-h">
-      <h2 id="dc-h" class="${d.can_decide ? 'mine' : ''}">${icon('fork')}${d.can_decide ? '결정 요청 <em class="me">내 결정 필요</em>' : `결정 요청 · 결정권자 ${nm(d.owner)}`}</h2>
+      <header class="dec-head"><h2 id="dc-h" class="${d.can_decide ? 'mine' : ''}">${icon('fork')}${d.can_decide ? '결정 요청 <em class="me">내 결정 필요</em>' : `결정 요청 · 결정권자 ${nm(d.owner)}`}</h2>${t.blocked_reason ? '' : chip(t.status)}<span class="dec-by">${nm(d.requested_by)} 요청 ${when(d.requested_at)}</span></header>
       <p class="q">${esc(d.question)}</p>
+      <p class="dec-why">${esc(d.why)}</p>
       ${t.blocked_reason ? `<p class="dec-reason">${reasonLine(t)}</p>` : ''}
-      <p class="muted small dec-why"><span>${esc(d.why)}</span><span>${nm(d.requested_by)} 요청 ${when(d.requested_at)}</span></p>
       <div class="options" role="radiogroup" aria-label="선택지">${d.options.map((x) => `
         <label class="opt ${sel === x.id ? 'on' : ''}">${d.can_decide ? `<input type="radio" name="opt" id="opt-${x.id}" value="${x.id}" ${sel === x.id ? 'checked' : ''} data-act="pick">` : ''}
-          <span class="opt-body"><b>${esc(x.label)}</b>${d.recommended === x.id ? `<em class="rec">${esc(d.requested_by.name)} 추천</em>` : ''}<span>${esc(x.effect)}</span></span></label>`).join('')}</div>
+          <span class="opt-body"><span class="opt-l"><b>${esc(x.label)}</b>${d.recommended === x.id ? `<em class="rec">${esc(d.requested_by.name)} 추천</em>` : ''}</span><span>${esc(x.effect)}</span></span></label>`).join('')}</div>
       ${!d.can_decide ? '' : `<div class="will" id="will">${o ? `<h3>결정 시 변경 내용</h3><dl class="facts tight">
           <div class="fact"><dt>다음 조치 담당자</dt><dd>${who(t.next_owner)} → ${who(o.next_owner)}</dd></div>
           ${t.assignee && o.next_owner && t.assignee.id !== o.next_owner.id ? `<div class="fact"><dt>업무 담당자</dt><dd>${who(t.assignee)} → ${who(o.next_owner)}</dd></div>` : ''}
           <div class="fact next"><dt>다음 조치</dt><dd><b>${esc(o.next_action)}</b></dd></div>
           ${t.status === 'blocked' ? '<div class="fact"><dt>상태</dt><dd>막힘 → 시작 전</dd></div>' : ''}
           ${(() => { const f = t.stages.find((x) => x.key === 'func'); return f && f.current && ['pass', 'fail'].includes(f.state) && o.next_owner && f.current.by.id === o.next_owner.id ? `<div class="fact reason hold"><dt>${esc(f.label)}</dt><dd>${esc(f.text)} 결과가 효력을 잃으며, 재검증이 필요합니다</dd></div>` : ''; })()}</dl>` : ''}
-          <div class="row"><button class="btn primary" data-act="decide" ${o ? '' : 'disabled'}>선택한 안으로 확정</button>${o ? '' : '<span class="muted small">선택지를 고르면 확정할 수 있습니다.</span>'}${o ? '' : ''}</div></div>`}
+          <div class="row start"><button class="btn primary" data-act="decide" ${o ? '' : 'disabled'}>선택한 안으로 확정</button>${o ? '' : '<span class="muted small">선택지를 고르면 확정할 수 있습니다.</span>'}</div></div>`}
     </section>`;
   }
   function recordForm(t) {
@@ -466,48 +476,62 @@
     if (after === 'work' && k !== 'func' && verifier && toSel === verifier.id) will.push(`${verifier.name}(${verifier.team}) 님이 남긴 ${fs.label} 결과는 효력을 잃으며, 재검증이 필요합니다.`);
     if (after === 'work') will.push(`업무 담당자와 다음 조치 담당자가 모두 그 사람으로 바뀝니다.${t.status === 'todo' ? ' 상태는 진행 중으로 바뀝니다.' : ''}`);
     if (after === 'review') will.push(`업무 담당자는 그대로이고, 요청받은 사람이 다음 조치 담당자가 됩니다.${t.status === 'todo' ? ' 상태는 진행 중으로 바뀝니다.' : ''}`);
+    const proofOpen = S.ui.proofOpen || S.ui.commit || S.ui.tp || S.ui.tt;
+    // 순서는 사람이 정하는 순서다: 무엇을 남기나(종류·결과) → 내용과 근거 → 누구에게 넘기나 → 저장하면 무엇이 바뀌나 → 저장.
+    // 생략 가능한 재확인 근거(코드 변경 번호, 시험 건수)는 접어 둔다. 값이 들어 있으면 펼친 채로 둔다.
     return `<form id="rec-form" class="form rec-form">
       <label ${kinds.length > 1 ? '' : 'hidden'}>종류<select id="r-kind" name="kind" data-act="rec-kind">${kinds.map(([v, l]) => `<option value="${v}" ${k === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>${k === 'impl' ? `<small class="hint">${fs0 && ['fail', 'redo'].includes(fs0.state) ? '수정 없이 검증만 다시 요청할 때는 종류를 ‘메모’로 선택해 주세요.' : '아직 구현 중이어서 메모만 남길 때는 종류를 ‘메모’로 선택해 주세요.'}</small>` : k === 'note' && later && built ? `<small class="hint">코드를 고쳤다면 ‘구현 완료 보고’로 선택해 주세요. 이 경우 ${esc(f3.label)}도 다시 받아야 합니다.</small>` : ''}</label>
-      <fieldset ${needs ? '' : 'hidden'}><legend>결과</legend>
+      <fieldset class="verdict" ${needs ? '' : 'hidden'}><legend>결과</legend>
         <label class="radio"><input type="radio" name="outcome" id="r-pass" value="pass" ${oc === 'pass' ? 'checked' : ''} data-act="rec-outcome">${outWord(t, k, 'pass')}</label>
         <label class="radio"><input type="radio" name="outcome" id="r-fail" value="fail" ${oc === 'fail' ? 'checked' : ''} data-act="rec-outcome">${outWord(t, k, 'fail')}</label></fieldset>
       <label class="wide">내용 <small>(필수)</small><textarea id="r-body" name="body" rows="3" maxlength="2000" required placeholder="수행 내용과 결과를 입력해 주세요">${esc(S.ui.body || '')}</textarea></label>
       <label class="wide">근거 <small>${needs ? '(필수)' : '(생략 가능)'}</small><input id="r-evidence" name="evidence" maxlength="2000" value="${esc(S.ui.evidence || '')}" placeholder="확인한 건수, 화면, 문서 이름 등"></label>
-      ${build ? `<label>코드 변경 번호 <small>(생략 가능)</small><input id="r-commit" name="commit" maxlength="40" value="${esc(S.ui.commit || '')}" placeholder="예: 2ec355d"></label>
+      ${build ? `<details class="wide proof" id="r-proof" ${proofOpen ? 'open' : ''}><summary>코드 변경 번호, 시험 건수 <small>(생략 가능)</small></summary><div class="proof-grid">
+      <label>코드 변경 번호 <small>(생략 가능)</small><input id="r-commit" name="commit" maxlength="40" value="${esc(S.ui.commit || '')}" placeholder="예: 2ec355d"></label>
       <div class="pair"><label>시험 통과 건수 <small>(생략 가능)</small><input id="r-tp" name="tp" type="number" min="0" value="${esc(S.ui.tp || '')}"></label>
-        <label>시험 전체 건수 <small>(생략 가능)</small><input id="r-tt" name="tt" type="number" min="1" value="${esc(S.ui.tt || '')}"></label></div>` : ''}
-      ${!canPass ? '' : `<fieldset class="wide"><legend>저장 후 인계</legend>
+        <label>시험 전체 건수 <small>(생략 가능)</small><input id="r-tt" name="tt" type="number" min="1" value="${esc(S.ui.tt || '')}"></label></div></div></details>` : ''}
+      ${!canPass ? '' : `<fieldset class="wide after"><legend>저장 후 인계</legend>
         <label class="radio"><input type="radio" name="after" id="r-keep" value="keep" ${after === 'keep' ? 'checked' : ''} data-act="rec-after">${(k === 'func' || (stage && k !== 'impl' && t.handoff_kind === 'review' && t.next_owner && t.next_owner.id === S.viewer)) && t.assignee && t.assignee.id !== S.viewer && t.status !== 'done' && !t.decision_open ? '업무 담당자에게 회신' : '인계하지 않음'}</label>
         ${needs ? '' : `<label class="radio ${canReview ? '' : 'off'}"><input type="radio" name="after" id="r-review" value="review" ${after === 'review' ? 'checked' : ''} ${canReview ? '' : 'disabled'} data-act="rec-after">${esc(reviewName)} ${later ? '재요청' : '요청'}</label>`}
         <label class="radio"><input type="radio" name="after" id="r-work" value="work" ${after === 'work' ? 'checked' : ''} data-act="rec-after">업무 인계(업무 담당자 변경)</label>
         ${needs || canReview ? '' : `<p class="note warn">${esc(reviewName)}${eul(reviewName)} 요청할 수 있는 사람이 없습니다. 열람할 수 있는 사람이 모두 이 업무를 맡았던 사람입니다. 열람자 추가 기능은 준비 중이므로, 상태를 막힘으로 바꾸고 사유를 적어 주세요.</p>`}</fieldset>`}
-      ${after === 'review' && !others.some((u) => !t.did_work.includes(u.id)) ? '' : ''}
       ${after === 'keep' ? '' : `<label>${after === 'review' ? (later ? `${esc(reviewName)} 요청 대상` : t.track === 'check' ? '검수 요청 대상' : '검증 요청 대상') : '인계 대상'} <small>(필수)</small><select id="r-to" name="to" required data-act="rec-to"><option value="">선택해 주세요</option>${others.filter((u) => after !== 'review' || okFor(u)).map((u) => `<option value="${u.id}" ${S.ui.to === u.id ? 'selected' : ''}>${esc(u.name)} · ${esc(u.team)}</option>`).join('')}</select></label>
         <label>${after === 'review' ? '요청 내용' : '인계 후 조치'} <small>(필수)</small><input id="r-act" name="act" maxlength="500" required value="${esc(S.ui.act != null ? S.ui.act : after === 'review' && later ? `보완 내용을 ${reviewName}${ro(reviewName)} 다시 확인하고 결과를 기록한다` : after === 'review' ? (t.track === 'check' ? '결과를 검수하고 검수 결과를 기록한다' : '결과를 검증하고 검증 결과를 기록한다') : '')}"></label>`}
-      ${will.length ? `<div class="note wide will ${lose.length || caution ? 'warn' : ''}"><b>저장 시</b><ul>${will.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>` : ''}
-      <div class="form-act wide"><button class="btn primary" type="submit" ${noOutcome ? 'disabled' : ''}>${stage && k !== 'impl' && oc ? `‘${esc(ow)}’${ro(ow)} 기록 저장` : '기록 저장'}</button><button class="btn ghost" type="button" data-act="rec-close">작성 취소</button></div></form>`;
+      <div class="save-zone wide">${will.length ? `<div class="note will ${lose.length || caution ? 'warn' : ''}"><b>${icon('changes')}저장 시</b><ul>${will.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>` : ''}
+      <div class="form-act"><button class="btn primary" type="submit" ${noOutcome ? 'disabled' : ''}>${stage && k !== 'impl' && oc ? `‘${esc(ow)}’${ro(ow)} 기록 저장` : '기록 저장'}</button><button class="btn ghost" type="button" data-act="rec-close">작성 취소</button></div></div></form>`;
   }
+  // 업무 상세의 첫 화면은 세 가지만 답한다: 다음에 무슨 일이 일어나나, 누가 하나, 이상이 있나.
+  // 근거(검증 단계별 근거, 업무 내용, 기록)는 눌러서 본다.
   function viewTask(t, part) {
     const mine = t.next_owner && t.next_owner.id === S.viewer && t.status !== 'done';
     const editing = S.ui.mode === 'edit', confirming = S.ui.mode === 'confirm';
-    // 위치: 프로젝트 → 중간 목표 → 요구사항. 한 가닥 실에 매듭으로 잇는다.
+    // 위치: 프로젝트 → 요구사항. 사람이 읽는 단위가 요구사항이므로 중간 목표는 뺐다(요구사항 줄을 누르면 프로젝트 화면의 그 자리로 간다).
+    const sameReq = t.requirement.title.replace(/\s/g, '') === t.title.replace(/\s/g, '');
     const head = `
-      <nav class="crumbs" aria-label="위치"><a href="#project-${t.project.id}">${esc(t.project.name)}</a>${t.milestone ? `<span>${esc(t.milestone.title)}</span>` : '<span>후순위</span>'}
-        <a href="#project-${t.project.id}-${t.requirement.id}" class="req-link" title="상위 요구사항"><span class="sr">상위 요구사항 </span>${esc(t.requirement.title)}</a></nav>
-      <header class="task-head"><div><h1 class="${t.title.length > 44 ? 'long' : ''}">${esc(t.title)}</h1>
-        <div class="meta">${chip(t.status)}${t.failing.map((f) => `<button class="chip sg-fail as-btn" data-act="goto" data-v="sec-verify">${icon('fail')}${esc(f)}</button>`).join('')}${(t.redo || []).map((f) => `<button class="chip sg-redo as-btn" data-act="goto" data-v="sec-verify">${icon('redo')}${esc(f)}</button>`).join('')}<span class="mi"><small>업무 담당자</small>${who(t.assignee)}</span><span class="mi" title="최종 변경 ${esc(abs(t.updated_at))}">${icon('clock')}<span class="sr">최종 변경</span>${when(t.updated_at)}</span>${t.restricted ? `<span class="tag lock">${icon('lock')}열람 제한</span>` : ''}</div></div>
+      <nav class="crumbs" aria-label="위치"><a href="#project-${t.project.id}${sameReq ? '-' + t.requirement.id : ''}">${esc(t.project.name)}</a>${sameReq ? '' : `<a href="#project-${t.project.id}-${t.requirement.id}" class="req-link"><small>${t.milestone ? '요구사항' : '후순위 요구사항'}</small>${esc(t.requirement.title)}</a>`}</nav>
+      <header class="task-head"><h1 class="${t.title.length > 44 ? 'long' : ''}">${esc(t.title)}${t.restricted ? ` <span class="tag lock">${icon('lock')}열람 제한</span>` : ''}</h1>
         ${editing || confirming ? '' : '<button class="btn" data-act="edit">수정</button>'}</header>`;
+    // 이상이 있는 것: 막힘·보류 사유, 실패한 검증, 재검증 필요(효력 없음). 한 자리에 모으고 숨기지 않는다.
+    const issues = [];
+    if (t.blocked_reason && !t.decision_open && t.status !== 'done') issues.push({ tone: t.status === 'hold' ? 'hold' : 'blocked', ic: t.status === 'hold' ? 'hold' : 'blocked', label: t.status === 'hold' ? '보류 사유' : '막힘 사유', text: esc(t.blocked_reason) });
+    t.stages.forEach((s) => {
+      const warn = s.key === 'func' && s.state === 'pass' && t.track === 'build' && t.status !== 'done' && t.stages.some((x) => x.key === 'impl' && x.state !== 'pass');
+      if (s.state === 'fail') issues.push({ tone: 'blocked', ic: 'fail', label: `${s.label} ${s.text.replace(/^배포 /, '')}`, text: s.current ? esc(s.current.summary) : '', rec: s.current && s.current.record_id });
+      if (s.state === 'redo') issues.push({ tone: 'hold', ic: 'redo', label: `${s.label} ${s.text}`, text: s.previous && s.previous.void_reason ? `직전 ‘${esc(s.previous.text)}’ 결과는 효력 없음` : '', rec: s.previous && s.previous.record_id });
+      if (warn) issues.push({ tone: 'hold', ic: 'redo', label: `${s.label} ${s.text}`, text: '구현 완료 보고 전의 결과여서 완료 근거로 쓰이지 않음', rec: s.current && s.current.record_id });
+    });
+    const issueList = issues.length ? `<ul class="issues">${issues.map((x) => `<li class="issue is-${x.tone}"><b>${icon(x.ic)}${esc(x.label)}</b><span>${x.text}</span>${x.rec ? `<button class="link" data-act="goto" data-v="rec-${x.rec}">기록 보기</button>` : ''}</li>`).join('')}</ul>` : '';
+    const otherAsg = t.assignee && (!t.next_owner || t.assignee.id !== t.next_owner.id);
+    const byLine = mine && t.handoff_from && t.handoff_from.id !== S.viewer ? `<p class="by">${nm(t.handoff_from)} ${HAND(t)} · ${when(t.handed_at)}</p>` : '';
+    const acts = mine ? (t.can_complete && t.assignee && t.assignee.id === S.viewer ? '<div class="row start"><button class="btn dark" data-act="complete">완료 처리</button><button class="btn" data-act="rec-open" data-v="pass">결과 기록 및 인계</button></div>' : '<button class="btn dark" data-act="rec-open" data-v="pass">결과 기록 및 인계</button>') : '';
     const hero = t.status === 'done' ? `<p class="done-line">${icon('done')}<span>완료된 업무입니다. ${(t.redo || []).length ? `${esc(t.redo.join(', '))} 상태는 완료와 별개로 남아 있습니다.` : '남은 조치가 없습니다.'}</span></p>` : `
-      <section class="hero ${t.blocked_reason ? 'two' : ''}">
-        <div class="next-box ${mine ? 'mine' : 'other'}"><div class="next-owner"><small>다음 조치 담당자</small>${who(t.next_owner)}</div>
-          <p class="next-act"><span class="sr">다음 조치: </span>${esc(t.next_action)}</p>
-          <div class="next-foot">${t.handoff_from && t.handoff_from.id !== S.viewer ? `<p class="by">${nm(t.handoff_from)} ${HAND(t)} · ${when(t.handed_at)}</p>` : '<span></span>'}
-          ${mine ? (t.can_complete && t.assignee && t.assignee.id === S.viewer ? '<div class="row start"><button class="btn dark" data-act="complete">완료 처리</button><button class="btn" data-act="rec-open" data-v="pass">결과 기록 및 인계</button></div>' : '<button class="btn dark" data-act="rec-open" data-v="pass">결과 기록 및 인계</button>') : ''}</div></div>
-        ${t.blocked_reason ? `<div class="reason-box ${t.status === 'hold' ? 'hold' : ''}"><small>${icon(t.status === 'hold' ? 'hold' : 'blocked')}${t.status === 'hold' ? '보류 사유' : '막힘 사유'}</small><p>${esc(t.blocked_reason)}</p></div>` : ''}
+      <section class="next-box ${mine ? 'mine' : 'other'}" aria-label="다음 조치">
+        <div class="next-owner">${chip(t.status)}<span class="no-who"><small>다음 조치 담당자</small>${who(t.next_owner)}</span>${otherAsg ? `<span class="no-asg"><small>업무 담당자</small>${who(t.assignee, 'mini')}</span>` : ''}</div>
+        <p class="next-act"><span class="sr">다음 조치: </span>${esc(t.next_action)}</p>
+        ${byLine || acts ? `<div class="next-foot">${acts}${byLine}</div>` : ''}
       </section>`;
     const prevCriteria = t.criteria_log.filter((c) => c.version < t.criteria_version);
     // 근거: 다시 확인할 수 있는 것(커밋, 시험 결과)과 글로 적은 것을 나눠 보여 준다.
-    // 꼬리표(근거의 종류)는 늘 보이고, 건수·번호·서술은 꼬리표를 눌러서 본다.
     const proofTag = (x) => (x.evidence_level === 'none' ? '<span class="ev-tag stated">근거 없음</span>' : x.evidence_level === 'checkable' ? '<span class="ev-tag checkable">재확인 가능 근거</span>' : '<span class="ev-tag stated">서술 근거</span>');
     const proofText = (x) => {
       const parts = [];
@@ -521,7 +545,7 @@
             ${r.void ? '<span class="ver old">효력 없음</span>' : ''}${r.is_current_criteria || !r.is_stage ? '' : `<span class="ver old">종전 기준 ${r.criteria_version}차</span>`}<span class="tl-by"><span title="${esc(r.author.team)}">${esc(r.author.name)}</span> <time>${esc(abs(r.at))}</time></span></div>
           <p class="tl-body">${esc(r.body).replace(/\n/g, '<br>')}</p>
           ${['impl', 'func', 'field', 'deploy'].includes(r.kind) ? `<div class="tl-ev">${evFold(proofTag(r), [proofText(r), r.evidence ? esc(r.evidence) : ''].filter(Boolean).join(' '))}</div>` : r.evidence ? `<div class="tl-ev">${evFold('<span class="ev-tag stated">근거</span>', esc(r.evidence))}</div>` : ''}</li>`;
-    // 검증 단계: 단계마다 구슬 하나. 실패·재검증·효력 없음·요청 중인 단계의 근거는 처음부터 펼쳐 두고, 나머지는 눌러서 본다.
+    // 검증 단계: 단계마다 구슬 하나. 단계별 근거는 눌러서 본다(실패·재검증 필요·효력 없음은 위의 이상 목록에 이미 나와 있다).
     const stageParts = (s) => {
       const warn = s.key === 'func' && s.state === 'pass' && t.track === 'build' && t.status !== 'done' && t.stages.some((x) => x.key === 'impl' && x.state !== 'pass');
       const lines = [];
@@ -530,7 +554,7 @@
       if (s.current && s.state === 'fail') lines.push(`<p class="sg-why">${esc(s.current.summary)}</p>`);
       if (s.current) lines.push(`<div class="sg-ev">${evFold(proofTag(s.current), proofText(s.current))} <button class="link" data-act="goto" data-v="rec-${s.current.record_id}">기록 보기</button></div>`);
       if (s.previous) lines.push(`<p class="sg-prev">${s.previous.void_reason ? `<b>직전 ‘${esc(s.previous.text)}’ 결과는 효력 없음</b>` : `종전 기준(${s.previous.version}차)에서는 ${esc(s.previous.text)}`} <button class="link" data-act="goto" data-v="rec-${s.previous.record_id}">기록 보기</button></p>`);
-      const open = ['fail', 'redo'].includes(s.state) || warn || !!s.requested_to || !!(s.previous && s.previous.void_reason);
+      const open = part === 'verify' || !!(S.ui.stages && S.ui.stages[s.key]);
       return { lines, open };
     };
     const sp = t.stages.map(stageParts);
@@ -539,24 +563,34 @@
         <ol class="stages ${t.stages.length === 1 ? 'single' : ''}">${t.stages.map((s, i) => { const inner = `<i class="bd">${icon(s.state)}</i><b>${esc(s.label)}</b><span class="sg-t ${s.text === '미실시' ? 'sr' : ''}">${esc(s.text)}</span>`; return `<li class="sg sg-${s.state}" style="--i:${i}">${sp[i].lines.length ? `<button class="sg-btn" data-act="stage" data-v="${s.key}" aria-expanded="${sp[i].open}" aria-controls="sgd-${s.key}">${inner}</button>` : `<div class="sg-btn">${inner}</div>`}</li>`; }).join('')}</ol>
         ${t.stages.map((s, i) => (sp[i].lines.length ? `<div class="sg-detail sg-${s.state}" id="sgd-${s.key}" ${sp[i].open ? '' : 'hidden'}><b class="sg-name">${esc(s.label)}</b><div>${sp[i].lines.join('')}</div></div>` : '')).join('')}
       </section>`;
-    const body = `${verify}
-      <div class="task-grid">
-        <section class="panel" aria-labelledby="ho-h"><h2 id="ho-h">업무 내용</h2>
-          <dl class="spec"><div><dt>목표</dt><dd>${esc(t.goal)}</dd></div>
+    // 아래 두 판은 접혀 있다. 접힌 줄에는 안에 무엇이 있는지만 적는다.
+    const openOf = (id, dflt) => (S.ui.sect && id in S.ui.sect ? S.ui.sect[id] : dflt);
+    const sect = (id, title, sum, extra, inner, open) => `<section class="panel sect ${open ? 'open' : ''}" id="sec-${id}"><header class="row"><h2><button class="sect-tog" data-act="sect" data-v="${id}" aria-expanded="${open}" aria-controls="sect-${id}">${title}</button></h2><span class="sect-sum">${sum}</span>${extra}</header>
+          <div class="sect-body" id="sect-${id}" data-sect="${id}" ${open ? '' : 'hidden'}>${inner}</div></section>`;
+    const last = t.records[0];
+    const specSum = [`완료 조건 ${t.done_criteria.length}개`, t.rationale.length ? `판단 근거 ${t.rationale.length}건` : '', t.materials.length ? `자료 ${t.materials.length}건` : ''].filter(Boolean).map((x) => `<span>${x}</span>`).join('');
+    const recSum = last ? `<span>최근</span><span>${esc(last.kind_label)}${last.outcome && last.kind !== 'impl' && !last.void ? ` ${outWord(t, last.kind, last.outcome)}` : ''}</span><span>${esc(last.author.name)}</span>${when(last.at)}` : '<span>아직 기록이 없습니다</span>';
+    const specBody = `<dl class="spec"><div><dt>목표</dt><dd>${esc(t.goal)}</dd></div>
             <div><dt>완료 조건</dt><dd><ul class="criteria">${t.done_criteria.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>
-              ${prevCriteria.length ? `<details class="prev"><summary>종전 완료 조건 보기</summary>${prevCriteria.map((c) => `<p><b>${c.version}차</b> ${esc(abs(c.at))}<br>${c.items.map(esc).join(' / ')}</p>`).join('')}</details>` : ''}</dd></div></dl>
-          <details class="fold" id="fold-state"><summary>진행 상황${t.records_after_state ? ` <span class="stale-tag">최신 아님 · 이후 기록 ${t.records_after_state}건</span>` : ''}</summary><p class="state-text">${esc(t.current_state)}</p>${t.state_at ? `<small class="asof">${esc(abs(t.state_at))} 작성</small>` : ''}</details>
+              ${prevCriteria.length ? `<details class="prev"><summary>종전 완료 조건 보기</summary>${prevCriteria.map((c) => `<p><b>${c.version}차</b> ${esc(abs(c.at))}<br>${c.items.map(esc).join(' / ')}</p>`).join('')}</details>` : ''}</dd></div>
+            <div><dt>진행 상황</dt><dd>${t.records_after_state ? `<span class="stale-tag">최신 아님 · 이후 기록 ${t.records_after_state}건</span>` : ''}<p class="state-text">${esc(t.current_state) || '<span class="muted">작성된 내용이 없습니다.</span>'}</p>${t.state_at ? `<small class="asof">${esc(abs(t.state_at))} 작성</small>` : ''}</dd></div>
+            <div><dt>업무 담당자</dt><dd>${who(t.assignee)}</dd></div>
+            <div><dt>중간 목표</dt><dd>${t.milestone ? esc(t.milestone.title) : '후순위'}</dd></div>
+            <div><dt>최종 변경</dt><dd>${esc(abs(t.updated_at))} <span class="muted">${rel(t.updated_at)}</span></dd></div></dl>
           ${t.rationale.length ? `<details class="fold" id="fold-why"><summary>판단 근거 ${t.rationale.length}건</summary><ul class="why-list">${t.rationale.map((r) => `<li>${esc(r.text)}${r.ref ? ` <button class="link" data-act="goto" data-v="${r.ref.type === 'record' ? 'rec' : 'mat'}-${r.ref.id}">${r.ref.type === 'record' ? '기록 보기' : '자료 보기'}</button>` : ''}</li>`).join('')}</ul></details>` : ''}
           ${t.materials.length ? `<details class="fold"><summary>자료 ${t.materials.length}건</summary><ul class="mats">${t.materials.map((m) => `<li id="mat-${m.id}"><span class="tag">${esc(m.kind)}</span><div><b>${esc(m.title)}</b><p>${esc(m.summary)}</p>
-            <small>열람: ${m.readers ? m.readers.map((u) => `${esc(u.name)}(${esc(u.team)})`).join(', ') : '이 업무를 볼 수 있는 구성원 모두'}</small></div></li>`).join('')}</ul></details>` : ''}
-        </section>
-        <section class="panel" id="sec-records" aria-labelledby="rc-h"><header class="row"><h2 id="rc-h">기록 <span class="num">${t.records.length}</span></h2>
-          ${S.ui.rec ? '' : '<button class="btn sm" data-act="rec-open">기록 작성</button>'}</header>
-          ${S.ui.rec && !S.ui.recHero ? recordForm(t) : ''}
+            <small>열람: ${m.readers ? m.readers.map((u) => `${esc(u.name)}(${esc(u.team)})`).join(', ') : '이 업무를 볼 수 있는 구성원 모두'}</small></div></li>`).join('')}</ul></details>` : ''}`;
+    const recBody = `${S.ui.rec && !S.ui.recHero ? recordForm(t) : ''}
           ${t.records.length ? `<ol class="timeline">${t.records.slice(0, 2).map(recItem).join('')}</ol>` : '<p class="muted">아직 기록이 없습니다.</p>'}
-          ${t.records.length > 2 ? `<details class="fold"><summary>이전 기록 ${t.records.length - 2}건</summary><ol class="timeline">${t.records.slice(2).map(recItem).join('')}</ol></details>` : ''}</section>
+          ${t.records.length > 2 ? `<details class="fold"><summary>이전 기록 ${t.records.length - 2}건</summary><ol class="timeline">${t.records.slice(2).map(recItem).join('')}</ol></details>` : ''}`;
+    const body = `${verify}
+      <div class="task-grid">
+        ${sect('spec', '업무 내용', specSum, '', specBody, openOf('spec', false))}
+        ${sect('records', `기록 <span class="num">${t.records.length}</span>`, recSum, S.ui.rec ? '' : '<button class="btn sm" data-act="rec-open">기록 작성</button>', recBody, openOf('records', !!(S.ui.rec && !S.ui.recHero)) || !!(S.ui.rec && !S.ui.recHero))}
       </div>`;
-    return head + (editing ? editForm(t) : confirming ? confirmPanel(t) : (t.decision_open ? '' : hero) + (S.ui.rec && S.ui.recHero ? `<section class="panel rec-panel" id="rec-here"><h2>결과 기록 및 인계</h2><p class="muted small ctx">다음 조치: ${esc(t.next_action)}</p>${recordForm(t)}</section>` : '') + (t.decision ? decisionPanel(t) : '')) + body;
+    const lead = editing ? editForm(t) : confirming ? confirmPanel(t)
+      : (t.decision_open ? '' : hero) + (t.decision_open ? '' : issueList) + (S.ui.rec && S.ui.recHero ? `<section class="panel rec-panel" id="rec-here"><h2>결과 기록 및 인계</h2><p class="muted small ctx">다음 조치: ${esc(t.next_action)}</p>${recordForm(t)}</section>` : '') + (t.decision ? decisionPanel(t) : '') + (t.decision_open ? issueList : '');
+    return head + lead + body;
   }
 
   /* ───────── 화면: 검색, AI 현황 ───────── */
@@ -569,12 +603,11 @@
     if (!r.q) return `<header class="page-head"><h1>검색</h1><p class="lede">위 검색창에 업무 제목, 요구사항, 기록의 검색어를 입력하세요.</p></header>`;
     return `<header class="page-head"><h1>‘${esc(r.q)}’ 검색 결과 ${r.results.length}건</h1>
       </header>
-      ${r.results.length ? `<ul class="results">${r.results.map((t) => `<li class="card">
-        <header><span class="row">${chip(t.status)}${flags(t)}</span><span class="crumb">${esc(t.project.name)}</span></header>
-        <h3><a class="ul" href="#task-${t.id}">${esc(t.title)}</a></h3>
-        <ul class="hits">${t.hits.filter((h) => h.where !== '제목').map((h) => `<li><span>${esc(h.where)}</span>${mark(h.text, r.q)}</li>`).join('')}</ul>
-        <footer class="links"><a class="btn ghost" href="#project-${t.project.id}-${t.requirement.id}">상위 요구사항 보기</a>
-          ${t.verify_count ? `<a class="btn ghost" href="#task-${t.id}-verify">검증 이력 보기 <span class="sub">${t.verify_count}건</span></a>` : ''}</footer></li>`).join('')}</ul>`
+      ${r.results.length ? `<ul class="results">${r.results.map((t) => `<li class="res">
+        <div class="res-main"><div class="res-top">${chip(t.status)}<h3><a class="ul" href="#task-${t.id}">${esc(t.title)}</a></h3>${flags(t)}</div>
+          <ul class="hits">${t.hits.filter((h) => h.where !== '제목').map((h) => `<li><span>${esc(h.where)}</span>${mark(h.text, r.q)}</li>`).join('')}</ul></div>
+        <div class="res-side"><span class="crumb">${esc(t.project.name)}</span><a class="link" href="#project-${t.project.id}-${t.requirement.id}">상위 요구사항 보기</a>
+          ${t.verify_count ? `<a class="link" href="#task-${t.id}-verify">검증 이력 보기 <span class="sub">${t.verify_count}건</span></a>` : ''}</div></li>`).join('')}</ul>`
         : empty('검색 결과가 없습니다', '다른 검색어로 다시 검색해 주세요. 열람 권한이 없는 업무는 결과에 나오지 않습니다.')}`;
   }
   function viewAgents(a) {
@@ -682,13 +715,24 @@
     S.ui.draft = { title: v('f-title'), status: st, next_owner_id: v('f-owner'), blocked_reason: ['blocked', 'hold'].includes(st) ? v('f-reason') : '', next_action: v('f-next'), current_state: v('f-state'), done_criteria: v('f-criteria').split('\n').map((s) => s.trim()).filter(Boolean) };
   }
   function keepRec() { const b = document.getElementById('r-body'); if (b) { const v = (id) => { const el = document.getElementById(id); return el ? el.value.trim() : ''; }; S.ui.body = b.value; S.ui.evidence = v('r-evidence'); S.ui.commit = v('r-commit'); S.ui.tp = v('r-tp'); S.ui.tt = v('r-tt'); if (document.getElementById('r-to')) { S.ui.to = v('r-to'); S.ui.act = v('r-act'); } } }
-  function goto(id) { const el = document.getElementById(id); if (!el) return; const d = el.closest('details'); if (d) d.open = true; el.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); el.classList.remove('flashit'); void el.offsetWidth; el.classList.add('flashit'); }
+  // 접힌 곳 안에 있는 것을 찾아갈 때는 그 위의 접힌 것들을 모두 연다.
+  function setSect(id, on) { const body = document.getElementById('sect-' + id); if (!body) return; body.hidden = !on; body.parentElement.classList.toggle('open', on); const tg = body.parentElement.querySelector('.sect-tog'); if (tg) tg.setAttribute('aria-expanded', String(on)); (S.ui.sect = S.ui.sect || {})[id] = on; }
+  function setMile(id, on) { const sec = document.getElementById('mile-' + id); if (!sec) return; sec.classList.toggle('closed', !on); const tg = sec.querySelector('.mile-tog'); if (tg) tg.setAttribute('aria-expanded', String(on)); (S.ui.miles = S.ui.miles || {})[id] = on; }
+  function setReq(id, on) { const m = document.getElementById('reqm-' + id); if (!m) return; m.hidden = !on; const li = m.closest('.req'); li.classList.toggle('open', on); li.querySelector('.req-tog').setAttribute('aria-expanded', String(on)); (S.ui.reqs = S.ui.reqs || {})[id] = on; }
+  function reveal(el) {
+    for (let e = el; e && e.id !== 'main'; e = e.parentElement) {
+      if (e.tagName === 'DETAILS') e.open = true;
+      if (e.dataset && e.dataset.sect && e.hidden) setSect(e.dataset.sect, true);
+      if (e.classList.contains('mile') && e.classList.contains('closed')) setMile(e.id.slice(5), true);
+    }
+  }
+  function goto(id) { const el = document.getElementById(id); if (!el) return; reveal(el); el.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); el.classList.remove('flashit'); void el.offsetWidth; el.classList.add('flashit'); }
 
   document.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-act]');
     if (!b || b.tagName === 'SELECT' || b.type === 'radio' || b.type === 'checkbox') return;
     const act = b.dataset.act, v = b.dataset.v;
-    if ((S.pending || S.saving) && !['retry', 'check', 'goto', 'stage'].includes(act)) { if (S.saving) S.flash = { type: 'busy', title: '저장하는 중입니다', lines: ['저장이 끝난 뒤 다시 눌러 주세요.'] }; paintFlash(); return; }
+    if ((S.pending || S.saving) && !['retry', 'check', 'goto', 'stage', 'sect', 'mile', 'req'].includes(act)) { if (S.saving) S.flash = { type: 'busy', title: '저장하는 중입니다', lines: ['저장이 끝난 뒤 다시 눌러 주세요.'] }; paintFlash(); return; }
     if (act === 'viewer') { S.viewer = v; store.set('thread.viewer', v); S.ui = {}; S.flash = null; document.getElementById('viewer').open = false; if (location.hash && location.hash !== '#home') location.hash = 'home'; else navigate(); }
     else if (act === 'reset') { await api('POST', 'demo/reset', {}, newKey()); document.getElementById('viewer').open = false; navigate(); }
     else if (act === 'reload') navigate();
@@ -703,7 +747,10 @@
     else if (act === 'rec-open') { S.ui.rec = true; S.ui.recHero = v === 'pass'; S.ui.cv = S.task.criteria_version; S.ui.rev = S.task.rev; S.ui.seenImpl = S.task.latest_impl; if (v === 'pass') S.ui.after = S.task.assignee && S.task.assignee.id === S.viewer ? 'review' : S.task.did_work.includes(S.viewer) ? 'work' : 'keep'; await render(); const el = document.getElementById('rec-form'); el.scrollIntoView({ block: 'center' }); document.getElementById('r-body').focus(); }
     else if (act === 'rec-close') { S.ui.rec = false; render(); }
     else if (act === 'goto') goto(v);
-    else if (act === 'stage') { const d = document.getElementById('sgd-' + v); if (d) { d.hidden = !d.hidden; b.setAttribute('aria-expanded', String(!d.hidden)); } }
+    else if (act === 'stage') { const d = document.getElementById('sgd-' + v); if (d) { d.hidden = !d.hidden; b.setAttribute('aria-expanded', String(!d.hidden)); (S.ui.stages = S.ui.stages || {})[v] = !d.hidden; } }
+    else if (act === 'sect') setSect(v, document.getElementById('sect-' + v).hidden);
+    else if (act === 'mile') { const sec = document.getElementById('mile-' + v), on = sec.classList.contains('closed'); setMile(v, on); if (b.closest('.rest')) { const tg = sec.querySelector('.mile-tog'); if (tg) tg.focus(); } }
+    else if (act === 'req') setReq(v, document.getElementById('reqm-' + v).hidden);
     else if (act === 'retry' && S.pending) { if (S.pending.op) save(S.pending.op); else { await resolvePending(); render(); } }
     else if (act === 'check') { const applied = await resolvePending(); if (applied) S.ui = {}; if (applied !== null) { await render(); window.scrollTo(0, 0); } else paintFlash(); }
     else if (act === 'flash-close') { S.flash = null; S.pending = null; paintFlash(); }
@@ -721,6 +768,7 @@
     else if (act === 'rec-to') { keepRec(); render().then(() => { const el = document.getElementById('r-to'); if (el) el.focus(); }); }
     else if (act === 'rec-after') { const fid = e.target.id; keepRec(); S.ui.after = e.target.value; S.ui.act = null; S.ui.to = ''; render().then(() => { const el = document.getElementById(fid); if (el) el.focus({ preventScroll: true }); }); }
   });
+  document.addEventListener('toggle', (e) => { if (e.target.id === 'r-proof') S.ui.proofOpen = e.target.open; }, true);
   document.addEventListener('submit', (e) => {
     e.preventDefault();
     if (e.target.id === 'search-form') { S.q = document.getElementById('q').value.trim(); if (location.hash === '#search') navigate(); else location.hash = 'search'; }

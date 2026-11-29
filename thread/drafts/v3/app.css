@@ -549,7 +549,7 @@ li.sg { background: none; border: 0; color: var(--ink); }
 @keyframes vt-fade-in { from { opacity: 0; } }
 @keyframes vt-from-right { from { opacity: 0; transform: translateX(26px); } }
 @keyframes vt-from-left { from { opacity: 0; transform: translateX(-26px); } }
-@media (prefers-reduced-motion: reduce) { *, ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after, ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
 
 /* 폭이 좁을 때: 구조가 바뀐다(글자 크기는 그대로) */
 @media (max-width: 1100px) {
@@ -624,3 +624,125 @@ li.sg { background: none; border: 0; color: var(--ink); }
 .brief-since { border-top: 1px solid var(--line, #dfe2ee); padding-top: 10px; }
 .brief-since > summary { cursor: pointer; font-size: 14px; color: var(--ink-2); list-style-position: inside; } .brief-since > summary b { color: var(--thread-ink); }
 .brief-since .gap { margin-top: 8px; }
+
+/* ───────── 세부 화면: 읽는 부담 줄이기 (DESIGN.md "세부 화면" 절) ─────────
+   한 화면이 한 가지 질문에 답한다. 처음에는 그 답과 다음 행동만 보이고 나머지는 눌러서 본다. */
+.chev { flex: none; width: 8px; height: 8px; border-right: 1.8px solid var(--ink-3); border-bottom: 1.8px solid var(--ink-3); transform: rotate(45deg) translate(-2px, -2px); transition: transform .18s var(--ease); margin: 0 4px 0 2px; }
+
+/* 프로젝트 목록: 지금 하는 중간 목표만 펼친다. 요구사항은 한 줄, 업무는 눌러서. */
+.rs-key { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 500; color: var(--ink-3); }
+.rs-key .rs { margin: 0; padding: 0; }
+.mile > header { position: relative; }
+.mile > header .no { left: -44px; }
+.mile-tog, .req-tog, .sect-tog { background: none; border: 0; padding: 0; font: inherit; color: inherit; letter-spacing: inherit; text-align: left; }
+.mile-tog::after { content: ""; position: absolute; inset: -4px -8px -4px -44px; border-radius: 10px; }
+.mile-tog:focus-visible, .req-tog:focus-visible, .sect-tog:focus-visible { outline: none; }
+.mile-tog:focus-visible::after, .req-tog:focus-visible::after, .sect-tog:focus-visible::after { outline: 2.5px solid var(--thread); outline-offset: -1px; }
+.mile > header:hover .mile-tog { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1.5px; }
+.mile.closed { padding-bottom: 14px; }
+.mile.closed .chev { transform: rotate(-45deg) translate(-1px, -1px); }
+.mile.closed .req.calm, .mile.closed.quiet .reqs, .mile:not(.closed) .rest { display: none; }
+.mile.closed .req { border-top: 0; }
+.mile.closed .req:not(.calm) ~ .req:not(.calm), .rest { border-top: 1px solid var(--hair); }
+.rest { padding: 9px 0 10px 24px; font-size: 13px; }
+.req, .req.is-done { display: block; padding: 0; }
+.req-line { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) 58px 212px 76px; grid-template-areas: "st ttl dots who n"; align-items: center; column-gap: 12px; padding: 11px 0; min-height: 46px; }
+.req-line > .st, .req-line > .chip { grid-area: st; }
+.req-ttl { grid-area: ttl; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.req-ttl h4 { min-width: 0; line-height: 1.45; }
+.req-tog::after { content: ""; position: absolute; inset: 0 -8px; border-radius: 8px; }
+.req-line:hover .req-tog { text-decoration: underline; text-decoration-color: rgb(23 24 43 / .4); text-underline-offset: 4px; }
+.req-line .rs { grid-area: dots; margin: 0; padding: 0; justify-self: end; }
+.req-who { grid-area: who; display: flex; align-items: center; gap: 12px; min-width: 0; overflow: hidden; font-size: 13px; padding-left: 8px; }
+.more-n { font-size: 12px; font-weight: 600; color: var(--ink-3); white-space: nowrap; }
+.req-n { grid-area: n; display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; font-size: 12px; font-weight: 600; color: var(--ink-3); white-space: nowrap; }
+.req-line:has(.req-tog) .req-n::after { content: ""; width: 7px; height: 7px; border-right: 1.8px solid var(--ink-3); border-bottom: 1.8px solid var(--ink-3); transform: rotate(-45deg); transition: transform .18s var(--ease); margin-right: 3px; }
+.req.open .req-line:has(.req-tog) .req-n::after { transform: rotate(45deg) translate(-2px, -2px); }
+.req > .t-reason, .req > .req-note { padding: 0 0 11px 24px; margin-top: -3px; }
+.req > .tasks { margin: 0 0 12px 24px; padding: 2px 14px; border-radius: 12px; background: rgb(23 24 43 / .04); }
+.req.focus > .tasks { background: rgb(255 255 255 / .7); }
+.later .req-line { grid-template-columns: auto minmax(0, 1fr) 58px auto 76px; }
+
+/* 업무 상세: 첫 화면은 다음 조치·담당자·이상 유무 */
+.crumbs .req-link small { display: inline-block; margin-right: 6px; }
+.task-head h1 .tag { margin-left: 6px; }
+.next-box { margin-top: 18px; }
+.next-owner { gap: 6px 14px; }
+.no-who, .no-asg { display: inline-flex; align-items: center; gap: 6px; }
+.no-asg { margin-left: auto; font-size: 13px; }
+.issues { display: grid; gap: 6px; margin-top: 8px; }
+.issue { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 11px 18px 11px 22px; border-radius: 14px; border: 1px solid; }
+.issue > b { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; white-space: nowrap; }
+.issue > b .ic { width: 14px; height: 14px; }
+.issue > span { flex: 1 1 24ch; min-width: 0; font-weight: 550; }
+.issue > span:empty { display: none; }
+.issue.is-blocked { background: #fdf0ee; border-color: #e3a59f; } .issue.is-blocked > b { color: var(--blocked); }
+.issue.is-hold { background: #fcf4e2; border-color: #d9b56b; } .issue.is-hold > b { color: var(--hold); }
+.verify { margin: 22px 0 16px; }
+.task-grid .sect { padding: 0; }
+.task-grid .sect > header { position: relative; margin: 0; padding: 10px 14px 10px 22px; min-height: 52px; gap: 14px; justify-content: flex-start; }
+.sect h2 { flex: none; }
+.sect-tog { display: inline-flex; align-items: center; gap: 10px; }
+.sect-tog::before { content: ""; width: 7px; height: 7px; border-right: 1.8px solid var(--ink-3); border-bottom: 1.8px solid var(--ink-3); transform: rotate(-45deg); transition: transform .18s var(--ease); }
+.sect.open .sect-tog::before { transform: rotate(45deg) translate(-2px, -2px); }
+.sect-tog::after { content: ""; position: absolute; inset: 0; border-radius: var(--r-panel); }
+.sect > header:hover .sect-tog { text-decoration: underline; text-underline-offset: 4px; }
+.sect > header .btn { position: relative; z-index: 1; margin-left: auto; }
+.sect-sum { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 500; color: var(--ink-3); white-space: nowrap; overflow: hidden; }
+.sect-sum > * { flex: none; } .sect-sum > :last-child { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+.sect.open .sect-sum { visibility: hidden; }
+.sect-body { padding: 4px 22px 20px; }
+.spec > div { grid-template-columns: 84px minmax(0, 1fr); }
+
+/* 결정: 질문 → 선택지와 결과 → 고르면 바뀌는 것 */
+.dec-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.dec-head h2 { display: flex; align-items: center; gap: 8px; }
+.dec-head h2 > .ic { width: 20px; height: 20px; color: var(--thread); }
+.dec-by { margin-left: auto; font-size: 13px; color: var(--ink-3); }
+.decision .dec-why { display: block; font-size: 14px; color: var(--ink-2); margin-top: -4px; }
+.opt-l { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.opt-l > b { font-weight: 650; }
+
+/* 입력: 생략 가능한 재확인 근거는 접고, "저장 시"를 가장 또렷하게 */
+.proof > summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--ink-2); padding: 2px 0; width: fit-content; }
+.proof > summary small { font-weight: 500; }
+.proof-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; margin-top: 10px; }
+.save-zone { display: grid; gap: 12px; padding-top: 16px; border-top: 1px solid var(--hair); }
+.save-zone .form-act { margin-top: 0; }
+.note.will { background: #fff; border: 1.5px solid var(--ink-2); padding: 13px 16px 14px; font-size: 15px; }
+.note.will > b { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; margin-bottom: 5px; }
+.note.will > b .ic { width: 15px; height: 15px; }
+.note.will li { font-weight: 550; }
+.note.will.warn { background: #fcf4e2; border-color: var(--hold); } .note.will.warn > b { color: var(--hold); }
+.confirm .note.will { margin-top: 14px; }
+
+@media (max-width: 900px) {
+  .mile > header .no { left: -38px; } .mile-tog::after { left: -38px; }
+  .req-line, .later .req-line { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "st ttl n" ". who dots"; row-gap: 6px; }
+  .req-who { padding-left: 0; }
+  .rs-key { display: none; }
+  .proof-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+.next-foot { justify-content: flex-start; gap: 10px 18px; }
+
+/* 검색 결과: 판 하나에 가는 줄로 나눈 목록(건마다 판을 두지 않는다) */
+.results { display: block; background: var(--sheet); border: 1px solid rgb(255 255 255 / .9); border-radius: var(--r-panel); box-shadow: var(--lift); -webkit-backdrop-filter: blur(20px) saturate(1.2); backdrop-filter: blur(20px) saturate(1.2); padding: 4px 22px; }
+.res { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 28px; padding: 14px 0; }
+.res + .res { border-top: 1px solid var(--hair); }
+.res-main { display: grid; gap: 6px; min-width: 0; }
+.res-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.res-top h3 { font-size: 15px; font-weight: 600; min-width: 0; }
+.res-top h3 a.ul { text-decoration: underline; text-decoration-color: rgb(23 24 43 / .28); text-underline-offset: 4px; text-decoration-thickness: 1px; }
+.res-side { display: grid; justify-items: end; align-content: start; gap: 3px; font-size: 13px; }
+.res-side .link { font-weight: 550; color: var(--ink-2); text-decoration-color: rgb(23 24 43 / .3); }
+.res-side .link:hover { color: var(--ink); text-decoration-color: currentColor; }
+@media (max-width: 900px) {
+  .rs-key { display: inline-flex; flex: 1 1 100%; margin-left: 0; }
+  .res { grid-template-columns: minmax(0, 1fr); }
+  .res-side { justify-items: start; grid-auto-flow: column; justify-content: start; gap: 14px; }
+}
+
+/* 요구사항 줄에서 굵은 것은 제목과 내 차례뿐 */
+.req-who .who b { font-weight: 500; } .req-who .who:has(.me) b { font-weight: 650; }
+.req-n { font-weight: 500; }
