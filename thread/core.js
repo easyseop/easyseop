@@ -720,7 +720,7 @@
     }
     let returned = false;
     // 요청받은 뒤 단계(실사용자 검증·운영 배포)의 결과를 남기면 업무 담당자에게 돌아간다.
-    if (!ho && !reopened && ['field', 'deploy'].includes(kind) && task.handoff_kind === 'review' && task.review_stage === kind && task.next_owner_id === uid
+    if (!ho && !reopened && ['field', 'deploy'].includes(kind) && task.handoff_kind === 'review' && task.next_owner_id === uid
       && task.assignee_id && task.assignee_id !== uid && task.status !== 'done' && !(task.decision && !task.decision.chosen)) {
       returned = true;
       task.next_owner_id = task.assignee_id; task.handoff_from = uid; task.handed_at = now; task.handoff_kind = outcome === 'pass' ? 'result' : 'fail';

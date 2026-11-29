@@ -626,3 +626,18 @@ test('시스템이 쓴 다음 조치는 저장할 때마다 지금 상태와 맞
   send(s3, 'u_dev', 'POST', 'tasks/t9/records', { kind: 'impl', body: '구현', criteria_version: 1 }, 'a');
   assert.equal(s3.tasks.t9.next_action, before);
 });
+
+test('코드를 고친 뒤 재검증 필요로 남은 뒤 단계도 다시 요청할 수 있고, 요청받은 사람의 결과는 담당자에게 돌아간다', () => {
+  const s = mk();
+  send(s, 'u_dev', 'POST', 'tasks/t6/records', { kind: 'impl', body: '구현', criteria_version: 1 }, 'a');
+  send(s, 'u_jisu1', 'POST', 'tasks/t6/records', { kind: 'func', outcome: 'pass', body: '확인', evidence: 'x', criteria_version: 1 }, 'b');
+  send(s, 'u_new', 'POST', 'tasks/t6/records', { kind: 'field', outcome: 'fail', body: '안 됨', evidence: 'x', criteria_version: 1 }, 'c');
+  send(s, 'u_dev', 'POST', 'tasks/t6/records', { kind: 'impl', body: '고침', criteria_version: 1 }, 'd');
+  send(s, 'u_jisu1', 'POST', 'tasks/t6/records', { kind: 'func', outcome: 'pass', body: '확인', evidence: 'x', criteria_version: 1 }, 'e');
+  let t = get(s, 'u_dev', 'tasks/t6').body.task;
+  assert.equal(t.stages.find((x) => x.key === 'field').state, 'redo'); assert.equal(t.can_complete, true);
+  const q = send(s, 'u_dev', 'POST', 'tasks/t6/records', { kind: 'note', body: '다시 봐 주세요', rev: t.rev, handoff: { next_owner_id: 'u_new', next_action: '다시 확인', purpose: 'review', stage: 'field' } }, 'f');
+  assert.equal(q.status, 200); assert.equal(q.body.task.stages.find((x) => x.key === 'field').requested_to.id, 'u_new');
+  const p = send(s, 'u_new', 'POST', 'tasks/t6/records', { kind: 'field', outcome: 'pass', body: '됨', evidence: 'x', criteria_version: 1 }, 'g');
+  assert.equal(p.body.task.next_owner.id, 'u_dev'); assert.match(p.body.task.next_action, /완료 처리한다$/);
+});

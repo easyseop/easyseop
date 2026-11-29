@@ -319,14 +319,14 @@ const CMD = {
     const t = await resolveTask(pos[0]);
     const f = t.stages.find((x) => x.key === 'func') || {};
     // 제3자 단계가 통과해 있고 뒤 단계(실사용자 검증·운영 배포)가 실패했으면, 그 단계를 다시 요청한다. 사람에게만 요청할 수 있다.
-    const later = f.state === 'pass' ? t.stages.find((x) => !['impl', 'func'].includes(x.key) && x.state === 'fail') : null;
+    const later = f.state === 'pass' ? (t.stages.find((x) => !['impl', 'func'].includes(x.key) && x.state === 'fail') || t.stages.find((x) => !['impl', 'func'].includes(x.key) && x.state === 'redo')) : null;
     const label = later ? later.label : f.label || '제3자 검수';
     const eul = /[증수]$/.test(label) ? (label.endsWith('증') ? '을' : '를') : '를';
     const pool = later ? t.members.filter((u) => u.kind !== 'ai' && u.id !== USER) : t.members.filter((u) => !t.did_work.includes(u.id));
     const handoff = { next_owner_id: await resolveUser(opt.to, pool, `${label} 담당자`), next_action: opt.do || (later ? `보완 내용을 확인하고 ${label} 결과를 기록한다` : t.track === 'check' ? '결과를 검수하고 검수 결과를 기록한다' : '결과를 검증하고 검증 결과를 기록한다'), purpose: 'review' };
     if (later) handoff.stage = later.key;
     const out = await write('POST', `tasks/${t.id}/records`, { kind: 'note', body: pos[1] || `${label}${eul} ${later ? '다시 ' : ''}요청한다.`, rev: t.rev, handoff }, t);
-    if (out) console.log(`${out.saved.summary} ${t.title}${later ? `\n  요청한 단계: ${label}(실패한 단계를 다시 요청). 제3자 단계를 다시 요청하려면 먼저 구현 완료를 보고(thread impl)해 주세요.` : ''}`);
+    if (out) console.log(`${out.saved.summary} ${t.title}${later ? `\n  요청한 단계: ${label}(실패했거나 재검증이 필요한 단계를 다시 요청). 제3자 단계를 다시 요청하려면 먼저 구현 완료를 보고(thread impl)해 주세요.` : ''}`);
   },
   async handoff({ pos, opt }) {
     const t = await resolveTask(pos[0]);
