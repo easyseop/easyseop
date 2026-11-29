@@ -771,3 +771,12 @@ li.sg { background: none; border: 0; color: var(--ink); }
 .tw { font-size: 11px; font-weight: 500; color: var(--ink-3); margin-left: 4px; }
 .hand-task { display: block; font-size: 13px; color: var(--ink-2); margin-top: 2px; } .hand-task small { color: var(--ink-3); font-weight: 650; margin-right: 6px; font-size: 12px; }
 .hand-from { display: block; font-size: 12px; color: var(--ink-2); }
+
+/* 홈의 프로젝트: 구슬 아래에는 단계 번호만 두고, 현재 단계의 이름은 잘리지 않게 한 줄로 따로 적는다. */
+.sn { justify-content: center; padding: 0; }
+.sn.ms-current > i { background: var(--thread); color: #fff; border-radius: 5px; padding: 0 5px; }
+.proj-now { flex-wrap: wrap; }
+.now-line { flex: 1 1 100%; display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.now-line .here { flex: none; white-space: nowrap; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 5px; background: var(--thread-soft); color: var(--thread); margin-top: 1px; }
+.now-name { min-width: 0; font-size: 13px; font-weight: 600; color: var(--ink); line-height: 1.4; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.now-name > i { font-style: normal; font-weight: 700; color: var(--thread); margin-right: 6px; font-variant-numeric: tabular-nums; }

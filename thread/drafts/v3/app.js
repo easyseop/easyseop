@@ -243,8 +243,8 @@
       return `<li><a class="proj" href="#project-${p.id}">
         <span class="proj-top"><b>${esc(p.name)}</b><span class="count"><b>${p.progress.done}</b>/${p.progress.total} 완료</span></span>
         ${track(p.progress, p.detail)}
-        <span class="seg-names" aria-label="중간 목표">${ms.map((m, i) => `<span class="sn ms-${m.state}" style="--n:${Math.max(1, m.total)}" title="중간 목표 ${i + 1}: ${esc(m.title)} — ${m.total}개 중 ${m.done}개 완료"><i>${i + 1}</i><span class="clip">${esc(m.title)}</span>${m.state === 'current' ? '<b class="here">현재 위치</b>' : ''}</span>`).join('')}<i class="goal-gap" aria-hidden="true"></i></span>
-        <span class="proj-now">${ci < 0 ? `<span class="step off">${p.progress.total && p.progress.done === p.progress.total ? '요구사항 모두 완료' : '진행 중인 중간 목표 없음'}</span>` : ''}
+        <span class="seg-names" aria-label="중간 목표">${ms.map((m, i) => `<span class="sn ms-${m.state}" style="--n:${Math.max(1, m.total)}" title="중간 목표 ${i + 1}: ${esc(m.title)} — ${m.total}개 중 ${m.done}개 완료"><i>${i + 1}</i></span>`).join('')}<i class="goal-gap" aria-hidden="true"></i></span>
+        <span class="proj-now">${ci >= 0 ? `<span class="now-line"><b class="here">현재 위치</b><span class="now-name"><i>${ci + 1}</i>${esc(ms[ci].title)}</span></span>` : ''}${ci < 0 ? `<span class="step off">${p.progress.total && p.progress.done === p.progress.total ? '요구사항 모두 완료' : '진행 중인 중간 목표 없음'}</span>` : ''}
           ${p.blocked ? `<span class="chip st-blocked">${icon('blocked')}막힘 ${p.blocked}</span>` : ''}${mc ? `<span class="chip mine-n">처리할 업무 ${mc}</span>` : ''}</span></a></li>`;
     }).join('');
     const legend = `<span class="legend" aria-hidden="true">${['done', 'doing', 'blocked', 'hold', 'todo'].map((k) => `<span>${icon(k)}${STATUS[k]}</span>`).join('')}</span>`;
