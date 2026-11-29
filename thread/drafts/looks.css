@@ -1,0 +1,200 @@
+@charset "UTF-8";
+/* 미래지향 시안 세 가지. 화면 구조와 글은 그대로 두고, 색·형태·움직임만 덧입힌다.
+   a = 움직이는 실, b = 관제실, c = 이어진 공간. data-look이 없으면 기준선 그대로다. */
+
+/* ── 공통: 전환 막대 ─────────────────────────────────────────────── */
+#look-bar { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 60; display: flex; gap: 4px; padding: 5px;
+  background: #10151c; border-radius: 999px; box-shadow: 0 10px 30px -10px rgb(0 0 0 / .55); max-width: calc(100vw - 24px); overflow-x: auto; }
+#look-bar button { border: 0; background: transparent; color: #c5ccd6; font: 700 13px/1 var(--font); padding: 10px 14px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
+#look-bar button[aria-pressed="true"] { background: #ffffff; color: #10151c; }
+#look-bar button:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }
+main { padding-bottom: 120px; }
+
+/* ── 공통: 움직임(시안에서만) ────────────────────────────────────── */
+@keyframes draw { from { stroke-dashoffset: 2400; } to { stroke-dashoffset: 0; } }
+@keyframes pulse-bead { 0%, 100% { r: 6.5px; } 50% { r: 9px; } }
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes drop { from { opacity: 0; transform: translateY(-14px); } to { opacity: 1; transform: none; } }
+:root[data-look] .t-done { stroke-dasharray: 2400; animation: draw 1.4s cubic-bezier(.3, .7, .2, 1) both; }
+:root[data-look] .b-now { animation: pulse-bead 2.4s ease-in-out infinite; }
+:root[data-look] .flash { animation: drop .35s cubic-bezier(.2, .8, .2, 1) both; }
+
+/* ════════════════════════════════════════════════════════════════
+   a. 움직이는 실 — 밝은 종이 위에 파란 실 한 가닥이 화면을 꿰고 지나간다.
+      내 차례인 일은 실이 닿은 자리(파란 면)로, 지난 일은 실이 지나간 매듭으로 보인다.
+   ════════════════════════════════════════════════════════════════ */
+:root[data-look="a"] {
+  color-scheme: light;
+  --bg: #f1f3f6; --panel: #ffffff; --panel-2: #f5f6f9; --ink: #11161d; --ink-2: #3c4654; --ink-3: #5b6676;
+  --line: #d9dde5; --edge: #7d8796; --mark: #2440ff; --mark-ink: #ffffff; --mark-soft: #e4e8ff;
+  --todo: #525d6b; --todo-bg: #e9ecf1; --doing: #2440ff; --doing-bg: #e4e8ff; --blocked: #c62d1c; --blocked-bg: #fce8e4;
+  --hold: #8f5a06; --hold-bg: #faefd6; --done: #12703f; --done-bg: #ddf2e6;
+  --r: 6px; --r-s: 4px;
+}
+/* 화면 왼쪽을 따라 내려가는 실. 본문의 모든 칸이 이 실에 매달려 있다. */
+:root[data-look="a"] main { position: relative; padding-left: 64px; }
+:root[data-look="a"] main::before { content: ""; position: absolute; left: 34px; top: 0; bottom: 60px; width: 2px;
+  background: repeating-linear-gradient(to bottom, var(--mark) 0 14px, transparent 14px 20px); background-size: 2px 20px; animation: flow 1.2s linear infinite; }
+@keyframes flow { to { background-position: 0 20px; } }
+:root[data-look="a"] main > * { position: relative; }
+:root[data-look="a"] main > .page-head::before, :root[data-look="a"] main > .task-head::before, :root[data-look="a"] main > section::before, :root[data-look="a"] main > .next-box::before,
+:root[data-look="a"] main > .home-grid::before, :root[data-look="a"] main > .task-grid::before, :root[data-look="a"] main > .done-line::before {
+  content: ""; position: absolute; left: -36px; top: 22px; width: 10px; height: 10px; border-radius: 50%; background: var(--bg); border: 2px solid var(--mark); }
+:root[data-look="a"] main > .next-box::before { background: var(--mark); width: 14px; height: 14px; left: -38px; top: 26px; box-shadow: 0 0 0 6px color-mix(in srgb, var(--mark) 18%, transparent); }
+:root[data-look="a"] .panel, :root[data-look="a"] .item, :root[data-look="a"] .proj { border: 0; border-left: 2px solid var(--line); border-radius: 0 var(--r) var(--r) 0; box-shadow: 0 1px 0 var(--line); }
+:root[data-look="a"] .item:hover, :root[data-look="a"] .proj:hover { border-left-color: var(--mark); background: var(--panel); transform: translateX(4px); }
+:root[data-look="a"] .item, :root[data-look="a"] .proj { transition: transform .18s ease, border-color .18s ease; }
+:root[data-look="a"] .item.decide { border: 0; border-left: 4px solid var(--mark); }
+:root[data-look="a"] .next-box { border-radius: 4px 28px 28px 4px; padding: 26px 28px; }
+:root[data-look="a"] .next-box.other { border: 0; border-left: 4px solid var(--ink); border-radius: 0 var(--r) var(--r) 0; box-shadow: 0 1px 0 var(--line); }
+:root[data-look="a"] .next-box .btn, :root[data-look="a"] .next-box .btn.dark { background: #ffffff; color: var(--mark); border-color: #ffffff; }
+:root[data-look="a"] .next-box .btn:not(.dark) { background: transparent; color: #ffffff; border-color: #ffffff; }
+:root[data-look="a"] .next-box.other .btn, :root[data-look="a"] .next-box.other .btn.dark { background: var(--ink); color: #fff; border-color: var(--ink); }
+:root[data-look="a"] .next-box .av, :root[data-look="a"] .next-box .me { background: #ffffff; color: var(--mark); }
+:root[data-look="a"] .next-box .av.ai { background: transparent; color: #fff; border-color: #fff; }
+:root[data-look="a"] .next-box.other .av { background: var(--ink); color: #fff; }
+:root[data-look="a"] .next-box :focus-visible { outline-color: #ffffff; }
+:root[data-look="a"] .btn { border-radius: 4px; }
+:root[data-look="a"] .chip, :root[data-look="a"] .badge { border-radius: 4px; }
+:root[data-look="a"] .side { background: var(--panel); }
+:root[data-look="a"] .side nav a.on { background: transparent; color: var(--mark); box-shadow: inset 3px 0 0 var(--mark); border-radius: 0; }
+:root[data-look="a"] .logo svg path { stroke: var(--mark); stroke-dasharray: 60; animation: draw-logo 2.2s ease both; }
+@keyframes draw-logo { from { stroke-dashoffset: 60; } to { stroke-dashoffset: 0; } }
+:root[data-look="a"] .t-done { stroke: var(--mark); stroke-width: 3.5; }
+:root[data-look="a"] .b-done { fill: var(--mark); } :root[data-look="a"] .b-now { fill: #fff; stroke: var(--mark); stroke-width: 3; }
+:root[data-look="a"] .timeline li { border-left-color: var(--mark); } :root[data-look="a"] .timeline li::before { background: var(--mark); }
+:root[data-look="a"] .timeline li.old { border-left-color: var(--ink-3); }
+:root[data-look="a"] .decision > h2.mine { border-radius: 0; color: #fff; }
+:root[data-look="a"] .decision > h2.mine .me { background: #fff; color: var(--mark); }
+:root[data-look="a"] .page-head h1, :root[data-look="a"] .task-head h1 { font-weight: 800; letter-spacing: -.035em; }
+:root[data-look="a"] main.enter > * { animation: rise .45s cubic-bezier(.2, .8, .2, 1) both; }
+:root[data-look="a"] main.enter > *:nth-child(2) { animation-delay: .05s; } :root[data-look="a"] main.enter > *:nth-child(3) { animation-delay: .1s; } :root[data-look="a"] main.enter > *:nth-child(n+4) { animation-delay: .15s; }
+@media (max-width: 860px) { :root[data-look="a"] main { padding-left: 40px; } :root[data-look="a"] main::before { left: 16px; }
+  :root[data-look="a"] main > *::before { left: -30px !important; } }
+
+/* ════════════════════════════════════════════════════════════════
+   b. 관제실 — 어두운 상황판. 칸은 계기판처럼 각지고, 상태는 등(燈)으로 켜진다.
+      내 차례인 일은 호박색 경보 칸으로 뜨고, 빛줄기가 한 번씩 훑고 지나간다.
+   ════════════════════════════════════════════════════════════════ */
+:root[data-look="b"] {
+  color-scheme: dark;
+  --bg: #0b1118; --panel: #121b25; --panel-2: #18232f; --ink: #e9eff6; --ink-2: #aebccb; --ink-3: #8496a9;
+  --line: #24344a; --edge: #607892; --mark: #ffb829; --mark-ink: #16110a; --mark-soft: #3a2c0c;
+  --todo: #a9b7c6; --todo-bg: #1d2a38; --doing: #6fc3ff; --doing-bg: #10304a; --blocked: #ff8d7a; --blocked-bg: #41201c;
+  --hold: #f2c063; --hold-bg: #3a2c12; --done: #5fe0a2; --done-bg: #10362a;
+  --r: 3px; --r-s: 2px;
+}
+:root[data-look="b"] body { background:
+  linear-gradient(to right, rgb(120 160 200 / .05) 1px, transparent 1px) 0 0 / 48px 48px,
+  linear-gradient(to bottom, rgb(120 160 200 / .05) 1px, transparent 1px) 0 0 / 48px 48px, var(--bg); }
+:root[data-look="b"] .side { background: #0d151e; border-right-color: var(--line); }
+:root[data-look="b"] .top { background: rgb(11 17 24 / .92); border-bottom-color: var(--line); }
+:root[data-look="b"] .side nav a.on { background: var(--panel-2); color: var(--ink); box-shadow: inset 3px 0 0 var(--mark); border-radius: 0; }
+:root[data-look="b"] .panel, :root[data-look="b"] .item, :root[data-look="b"] .proj, :root[data-look="b"] .sg, :root[data-look="b"] .opt {
+  border: 1px solid var(--line); border-radius: var(--r); background: linear-gradient(180deg, #14202c, var(--panel)); position: relative; }
+/* 계기판 모서리 표시 */
+:root[data-look="b"] .panel::before, :root[data-look="b"] .item::before, :root[data-look="b"] .proj::before { content: ""; position: absolute; left: -1px; top: -1px; width: 14px; height: 14px;
+  border-left: 2px solid var(--edge); border-top: 2px solid var(--edge); pointer-events: none; }
+:root[data-look="b"] .item:hover, :root[data-look="b"] .proj:hover { border-color: var(--doing); background: var(--panel-2); }
+:root[data-look="b"] .item.decide { border-color: var(--mark); } :root[data-look="b"] .item.decide::before { border-color: var(--mark); }
+:root[data-look="b"] .btn, :root[data-look="b"] .chip, :root[data-look="b"] .badge, :root[data-look="b"] input, :root[data-look="b"] select, :root[data-look="b"] textarea { border-radius: 2px; }
+:root[data-look="b"] .btn.primary, :root[data-look="b"] .btn.dark { background: var(--ink); color: #0b1118; }
+/* 상태 등: 칩 앞 아이콘 자리에 빛이 번진다 */
+:root[data-look="b"] .chip { box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 45%, transparent); background: transparent; padding-left: 9px; }
+:root[data-look="b"] .chip .ic { filter: drop-shadow(0 0 5px currentColor); }
+:root[data-look="b"] .next-box { background: #1c1608; color: var(--ink); border: 1.5px solid var(--mark); border-radius: var(--r); overflow: hidden; position: relative; box-shadow: 0 0 0 4px rgb(255 184 41 / .08), 0 0 40px -12px rgb(255 184 41 / .5); }
+:root[data-look="b"] .next-box::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 40%, rgb(255 184 41 / .16) 50%, transparent 60%); background-size: 260% 100%; animation: sweep 4.5s ease-in-out infinite; pointer-events: none; }
+@keyframes sweep { 0%, 55% { background-position: 130% 0; } 100% { background-position: -130% 0; } }
+:root[data-look="b"] .next-box > * { position: relative; z-index: 1; }
+:root[data-look="b"] .next-box > small:first-child { color: var(--mark); font-weight: 800; }
+:root[data-look="b"] .next-box small, :root[data-look="b"] .next-box .who small, :root[data-look="b"] .next-box .by { color: var(--ink-2); }
+:root[data-look="b"] .next-box .btn, :root[data-look="b"] .next-box .btn.dark { background: var(--mark); color: var(--mark-ink); border-color: var(--mark); }
+:root[data-look="b"] .next-box .btn:not(.dark) { background: transparent; color: var(--mark); border-color: var(--mark); }
+:root[data-look="b"] .next-box .av, :root[data-look="b"] .next-box .me { background: var(--mark); color: var(--mark-ink); }
+:root[data-look="b"] .next-box .av.ai { background: transparent; color: var(--mark); border-color: var(--mark); }
+:root[data-look="b"] .next-box :focus-visible { outline-color: var(--mark); }
+:root[data-look="b"] .next-box.other { background: var(--panel); border-color: var(--edge); box-shadow: none; } :root[data-look="b"] .next-box.other::after { display: none; }
+:root[data-look="b"] .next-box.other .btn, :root[data-look="b"] .next-box.other .btn.dark { background: var(--ink); color: #0b1118; border-color: var(--ink); }
+:root[data-look="b"] .next-box.other .av { background: var(--ink); color: #0b1118; }
+:root[data-look="b"] .decision > h2.mine { border-radius: 0; }
+:root[data-look="b"] .t-done { stroke: var(--doing); stroke-width: 3; filter: drop-shadow(0 0 4px var(--doing)); }
+:root[data-look="b"] .t-rest { stroke: var(--edge); } :root[data-look="b"] .b-done { fill: var(--doing); } :root[data-look="b"] .b-open { fill: var(--bg); stroke: var(--edge); }
+:root[data-look="b"] .b-hole { fill: var(--bg); } :root[data-look="b"] .b-now { fill: var(--mark); stroke: var(--bg); filter: drop-shadow(0 0 8px var(--mark)); }
+:root[data-look="b"] .timeline li { border-left-color: var(--doing); } :root[data-look="b"] .timeline li::before { background: var(--doing); box-shadow: 0 0 8px var(--doing); }
+:root[data-look="b"] .timeline li.old { border-left-color: var(--edge); } :root[data-look="b"] .timeline li.old::before { background: var(--bg); box-shadow: none; }
+:root[data-look="b"] h2 { letter-spacing: 0; }
+:root[data-look="b"] .page-head h1, :root[data-look="b"] .task-head h1 { font-weight: 700; letter-spacing: -.02em; }
+:root[data-look="b"] .agent:not(.off) > header .av { box-shadow: 0 0 0 0 rgb(95 224 162 / .7); animation: ping 2s ease-out infinite; }
+@keyframes ping { to { box-shadow: 0 0 0 12px rgb(95 224 162 / 0); } }
+:root[data-look="b"] #look-clock { font: 600 13px/1 var(--font); color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; display: inline-flex; gap: 8px; align-items: center; }
+:root[data-look="b"] #look-clock::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--done); box-shadow: 0 0 8px var(--done); animation: blink 1.6s steps(2, jump-none) infinite; }
+@keyframes blink { 50% { opacity: .35; } }
+:root:not([data-look="b"]) #look-clock { display: none; }
+:root[data-look="b"] main.enter > * { animation: rise .3s ease-out both; }
+
+/* ════════════════════════════════════════════════════════════════
+   c. 이어진 공간 — 천천히 흐르는 빛의 바탕 위에 반투명한 판이 떠 있다.
+      판은 깊이(겹침·그림자)로 중요도를 말하고, 내 차례인 일이 가장 앞에 뜬다.
+   ════════════════════════════════════════════════════════════════ */
+:root[data-look="c"] {
+  color-scheme: light;
+  --bg: #e9ecf8; --panel: rgb(255 255 255 / .66); --panel-2: rgb(255 255 255 / .5); --ink: #171a2b; --ink-2: #3b4058; --ink-3: #555b76;
+  --line: rgb(255 255 255 / .9); --edge: #767c98; --mark: #5a3df0; --mark-ink: #ffffff; --mark-soft: #e6e0ff;
+  --todo: #4b5170; --todo-bg: rgb(255 255 255 / .7); --doing: #2a4be0; --doing-bg: #e0e7ff; --blocked: #c0281c; --blocked-bg: #fde6e2;
+  --hold: #8a5506; --hold-bg: #fbeed2; --done: #0f6c3d; --done-bg: #dcf3e6;
+  --r: 26px; --r-s: 14px;
+}
+:root[data-look="c"] body { background: var(--bg); }
+:root[data-look="c"] body::before, :root[data-look="c"] body::after { content: ""; position: fixed; z-index: 0; border-radius: 50%; filter: blur(90px); pointer-events: none; }
+:root[data-look="c"] body::before { width: 62vw; height: 62vw; left: -12vw; top: -18vw; background: radial-gradient(circle, #b9c4ff 0%, transparent 65%); animation: drift-a 38s ease-in-out infinite alternate; }
+:root[data-look="c"] body::after { width: 56vw; height: 56vw; right: -14vw; bottom: -20vw; background: radial-gradient(circle, #b7f3dc 0%, #ffd9ec 45%, transparent 70%); animation: drift-b 46s ease-in-out infinite alternate; }
+@keyframes drift-a { to { transform: translate(18vw, 14vh) scale(1.15); } }
+@keyframes drift-b { to { transform: translate(-16vw, -12vh) scale(1.1); } }
+:root[data-look="c"] #app { position: relative; z-index: 1; }
+:root[data-look="c"] .side { margin: 14px 0 14px 14px; height: calc(100vh - 28px); top: 14px; border: 1px solid var(--line); border-radius: 28px; background: var(--panel); backdrop-filter: blur(22px) saturate(1.3); box-shadow: 0 20px 50px -30px rgb(60 50 140 / .45); }
+:root[data-look="c"] .top { background: transparent; border-bottom: 0; backdrop-filter: none; padding-top: 18px; }
+:root[data-look="c"] #search-form input { background: var(--panel); backdrop-filter: blur(18px); border-color: var(--line); border-radius: 999px; box-shadow: 0 8px 24px -18px rgb(60 50 140 / .5); }
+:root[data-look="c"] .panel, :root[data-look="c"] .item, :root[data-look="c"] .proj {
+  border: 1px solid var(--line); background: var(--panel); backdrop-filter: blur(22px) saturate(1.3); box-shadow: 0 24px 60px -36px rgb(60 50 140 / .5), inset 0 1px 0 rgb(255 255 255 / .8); }
+:root[data-look="c"] .item, :root[data-look="c"] .proj { transition: transform .22s cubic-bezier(.2, .8, .2, 1), box-shadow .22s ease; }
+:root[data-look="c"] .item:hover, :root[data-look="c"] .proj:hover { transform: translateY(-3px); border-color: var(--line); background: rgb(255 255 255 / .82); box-shadow: 0 30px 60px -30px rgb(60 50 140 / .6), inset 0 1px 0 #fff; }
+:root[data-look="c"] .item.decide { border: 1.5px solid var(--mark); }
+:root[data-look="c"] .sg, :root[data-look="c"] .opt, :root[data-look="c"] .rec-form, :root[data-look="c"] .note { background: rgb(255 255 255 / .55); }
+:root[data-look="c"] .sg, :root[data-look="c"] .opt { border-color: rgb(118 124 152 / .55); }
+:root[data-look="c"] .sg.sg-fail { border-color: var(--blocked); }
+:root[data-look="c"] .next-box { background: linear-gradient(135deg, #5a3df0, #3f5cf2); border-radius: 30px; padding: 26px 28px; box-shadow: 0 34px 70px -30px rgb(70 50 220 / .75), inset 0 1px 0 rgb(255 255 255 / .35); transform: translateZ(0); animation: float 7s ease-in-out infinite; }
+@keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+:root[data-look="c"] .next-box small, :root[data-look="c"] .next-box .who small, :root[data-look="c"] .next-box .by { color: rgb(255 255 255 / .86); }
+:root[data-look="c"] .next-box .btn, :root[data-look="c"] .next-box .btn.dark { background: #ffffff; color: #3a2bbf; border-color: #ffffff; }
+:root[data-look="c"] .next-box .btn:not(.dark) { background: rgb(255 255 255 / .14); color: #ffffff; border-color: rgb(255 255 255 / .8); }
+:root[data-look="c"] .next-box .av, :root[data-look="c"] .next-box .me { background: #ffffff; color: #3a2bbf; }
+:root[data-look="c"] .next-box .av.ai { background: transparent; color: #fff; border-color: #fff; }
+:root[data-look="c"] .next-box :focus-visible { outline-color: #ffffff; }
+:root[data-look="c"] .next-box.other { background: var(--panel); backdrop-filter: blur(22px); border: 1px solid var(--line); box-shadow: 0 24px 60px -36px rgb(60 50 140 / .5); animation: none; }
+:root[data-look="c"] .next-box.other .btn, :root[data-look="c"] .next-box.other .btn.dark { background: var(--ink); color: #fff; border-color: var(--ink); }
+:root[data-look="c"] .next-box.other .av { background: var(--ink); color: #fff; }
+:root[data-look="c"] .next-box.other small, :root[data-look="c"] .next-box.other .who small, :root[data-look="c"] .next-box.other .by { color: var(--ink-3); }
+:root[data-look="c"] .side nav a.on { background: var(--mark); color: #fff; }
+:root[data-look="c"] .side nav a:hover { background: rgb(255 255 255 / .7); }
+:root[data-look="c"] .btn.primary, :root[data-look="c"] .btn.dark { background: var(--ink); color: #fff; }
+:root[data-look="c"] .decision > h2.mine { background: linear-gradient(135deg, #5a3df0, #3f5cf2); color: #fff; border-radius: 24px 24px 0 0; }
+:root[data-look="c"] .decision > h2.mine .me { background: #fff; color: #3a2bbf; }
+:root[data-look="c"] .t-done { stroke: var(--mark); stroke-width: 4; } :root[data-look="c"] .b-done { fill: var(--mark); }
+:root[data-look="c"] .b-now { fill: #fff; stroke: var(--mark); stroke-width: 3; filter: drop-shadow(0 4px 8px rgb(90 61 240 / .5)); }
+:root[data-look="c"] .b-open, :root[data-look="c"] .b-hole { fill: #f4f5fc; }
+:root[data-look="c"] .timeline li { border-left-color: var(--mark); } :root[data-look="c"] .timeline li::before { background: var(--mark); }
+:root[data-look="c"] .timeline li.old { border-left-color: var(--ink-3); }
+:root[data-look="c"] .flash { backdrop-filter: blur(20px); }
+:root[data-look="c"] main.enter > * { animation: depth .5s cubic-bezier(.2, .8, .2, 1) both; }
+:root[data-look="c"] main.enter > *:nth-child(2) { animation-delay: .06s; } :root[data-look="c"] main.enter > *:nth-child(3) { animation-delay: .12s; } :root[data-look="c"] main.enter > *:nth-child(n+4) { animation-delay: .18s; }
+@keyframes depth { from { opacity: 0; transform: translateY(14px) scale(.975); } to { opacity: 1; transform: none; } }
+@media (max-width: 860px) { :root[data-look="c"] .side { margin: 8px; height: auto; border-radius: 20px; } }
+
+/* 움직임을 줄이도록 설정한 사람에게는 모두 멈춘다 */
+@media (prefers-reduced-motion: reduce) { :root[data-look] *, :root[data-look] *::before, :root[data-look] *::after { animation: none !important; transition: none !important; } }
+:root[data-look="b"] .sg.sg-fail { border-color: var(--blocked); } :root[data-look="b"] .sg.sg-none { border-style: dashed; border-color: var(--edge); }
+:root[data-look="b"] .opt.on { border-color: var(--mark); box-shadow: inset 0 0 0 1px var(--mark); }
+:root[data-look="a"] .opt.on { border-color: var(--mark); box-shadow: inset 0 0 0 1px var(--mark); }
+:root[data-look="c"] .opt.on { border-color: var(--mark); box-shadow: inset 0 0 0 1px var(--mark); background: rgb(255 255 255 / .85); }
+:root[data-look="a"] .opt, :root[data-look="a"] .sg, :root[data-look="a"] .rec-form, :root[data-look="a"] input, :root[data-look="a"] select, :root[data-look="a"] textarea, :root[data-look="a"] .flash, :root[data-look="a"] .done-line { border-radius: 4px; }
+:root[data-look="b"] .rec-form, :root[data-look="b"] .flash, :root[data-look="b"] .done-line { border-radius: 3px; }
