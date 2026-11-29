@@ -68,3 +68,18 @@ main.enter .queue li:nth-child(1) { animation-delay: .22s; } main.enter .queue l
 main.enter .rings li { animation: depth .45s cubic-bezier(.2, .8, .2, 1) .4s both; }
 @media (max-width: 860px) { .now-head { align-items: flex-start; flex-direction: column-reverse; } .chg-pop { right: auto; left: 0; transform-origin: top left; } .q-proj { display: none; } .ring { flex: 1 1 100%; } }
 @media (prefers-reduced-motion: reduce) { .now-card, .now-card * , .ring-fg, .chg-pop { animation: none !important; transition: none !important; transform: none !important; } }
+
+/* 크기 조정(사용자: "과하게 커졌다") — 숫자와 큰 판을 차분하게 줄인다 */
+main { max-width: 980px; gap: 16px; }
+.now-head { align-items: center; margin-top: 0; }
+.now-h { align-items: center; gap: 12px; }
+.now-n { font-size: clamp(44px, 4.6vw, 60px); line-height: 1; letter-spacing: -.04em; filter: none; }
+.now-l { font-size: clamp(18px, 1.7vw, 22px); }
+.chg { margin-bottom: 0; } .chg > summary { padding: 8px 14px; }
+.now-card { padding: clamp(20px, 2.2vw, 28px); border-radius: 26px; gap: 10px; box-shadow: 0 30px 60px -34px rgb(70 50 220 / .7), inset 0 1px 0 rgb(255 255 255 / .35); }
+.now-title { font-size: clamp(21px, 2.2vw, 28px); letter-spacing: -.03em; line-height: 1.25; }
+.now-next { font-size: 15px; }
+.now-go { margin-top: 4px; padding: 9px 18px; font-size: 14px; }
+.q-row { padding: 11px 18px; border-radius: 16px; } .q-row b { font-size: 15px; } .st-ic { width: 22px; height: 22px; } .st-ic .ic { width: 13px; height: 13px; }
+.ring { grid-template-columns: 44px minmax(0, 1fr); gap: 10px; padding: 8px 18px 8px 8px; } .ring svg { width: 44px; height: 44px; }
+.ring-n { font-size: 10px; } .ring-n b { font-size: 12px; } .ring-name { font-size: 14px; } .ring .q-alert { left: 40px; top: 8px; width: 8px; height: 8px; }
