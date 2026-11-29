@@ -1,0 +1,70 @@
+/* v2 홈 — 화면이 전하는 것은 하나: 지금 내가 할 일. */
+#look-bar { display: none; }
+main { max-width: 1120px; }
+.now-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin-top: 6px; position: relative; z-index: 5; }
+.now-h { display: flex; align-items: baseline; gap: 18px; margin: 0; }
+.now-n { font-size: clamp(96px, 13vw, 184px); font-weight: 800; line-height: .82; letter-spacing: -.06em;
+  background: linear-gradient(150deg, #5a3df0 10%, #3f5cf2 45%, #2fb37a 100%); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 18px 30px rgb(90 61 240 / .28)); }
+.now-l { font-size: clamp(20px, 2.2vw, 30px); font-weight: 700; letter-spacing: -.03em; color: var(--ink-2); }
+/* 변화: 숫자 하나. 누르면 목록이 뜬다 */
+.chg { position: relative; flex: none; margin-bottom: 14px; }
+.chg > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 999px; font-weight: 700; color: var(--ink-2);
+  background: var(--panel); border: 1px solid var(--line); backdrop-filter: blur(18px); box-shadow: 0 14px 34px -22px rgb(60 50 140 / .6); }
+.chg > summary::-webkit-details-marker { display: none; }
+.chg > summary b { min-width: 24px; text-align: center; padding: 1px 7px; border-radius: 999px; background: var(--mark); color: #fff; font-size: 13px; }
+.chg-pop { position: absolute; right: 0; top: calc(100% + 10px); width: min(440px, calc(100vw - 40px)); padding: 16px 18px; border-radius: 22px; z-index: 30; display: grid; gap: 10px; justify-items: start;
+  background: rgb(255 255 255 / .9); border: 1px solid #fff; backdrop-filter: blur(26px); box-shadow: 0 40px 80px -30px rgb(60 50 140 / .65); animation: pop .22s cubic-bezier(.2, .9, .2, 1) both; transform-origin: top right; }
+@keyframes pop { from { opacity: 0; transform: scale(.94) translateY(-6px); } to { opacity: 1; transform: none; } }
+.chg-pop .feed { width: 100%; max-height: 52vh; overflow: auto; }
+:root[data-look="c"] .chg-pop .feed a span, :root[data-look="c"] .chg-pop .feed small { max-height: none; opacity: 1; }
+/* 가장 먼저 할 일 */
+.now { perspective: 1400px; }
+.now-card { display: grid; gap: 14px; justify-items: start; padding: clamp(24px, 3vw, 40px); border-radius: 36px; position: relative; overflow: hidden; color: #fff; text-decoration: none;
+  background: linear-gradient(120deg, #5a3df0, #3f5cf2, #7a4cf5, #5a3df0); background-size: 300% 100%; animation: shift 14s ease-in-out infinite alternate;
+  box-shadow: 0 50px 90px -40px rgb(70 50 220 / .8), inset 0 1px 0 rgb(255 255 255 / .35);
+  transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); transition: transform .25s ease-out; }
+.now-card:hover { text-decoration: none; }
+.now-card::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(420px circle at var(--mx, 80%) var(--my, 0%), rgb(255 255 255 / .22), transparent 65%); }
+.now-card > * { position: relative; z-index: 1; }
+.now-top { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.now-top .crumb { color: rgb(255 255 255 / .86); font-size: 13px; }
+.now-card .chip { background: rgb(255 255 255 / .92); }
+.kick { display: inline-flex; align-items: center; padding: 4px 12px; border-radius: 999px; font-size: 12px; font-weight: 800; background: #fff; color: #3a2bbf; }
+.kick.sm { padding: 2px 9px; background: var(--mark); color: #fff; flex: none; }
+.now-title { font-size: clamp(26px, 3.4vw, 46px); font-weight: 800; letter-spacing: -.04em; line-height: 1.14; max-width: 22em; }
+.now-next { font-size: clamp(15px, 1.3vw, 18px); color: rgb(255 255 255 / .92); max-width: 46em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.now-why { font-size: 15px; font-weight: 700; padding: 8px 14px; border-radius: 14px; background: rgb(255 255 255 / .94); color: var(--blocked); max-width: 46em; }
+.now-go { margin-top: 6px; padding: 12px 22px; border-radius: 999px; background: #fff; color: #3a2bbf; font-weight: 800; box-shadow: 0 14px 30px -14px rgb(0 0 0 / .45); transition: transform .15s ease; }
+.now-card:hover .now-go { transform: translateX(4px); }
+.now-card:focus-visible { outline: 3px solid #171a2b; outline-offset: 4px; }
+/* 그다음: 제목만. 다음 조치는 올려놓으면 나온다 */
+.queue { display: grid; gap: 8px; }
+.q-row { display: flex; align-items: center; gap: 12px; padding: 14px 20px; border-radius: 20px; background: var(--panel); border: 1px solid var(--line); backdrop-filter: blur(20px); min-width: 0;
+  box-shadow: 0 18px 44px -32px rgb(60 50 140 / .55); transition: transform .2s cubic-bezier(.2, .8, .2, 1), background .2s ease; }
+.q-row:hover { text-decoration: none; transform: translateX(6px); background: rgb(255 255 255 / .86); }
+.q-row b { font-size: 17px; font-weight: 700; letter-spacing: -.015em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; }
+.q-proj { margin-left: auto; flex: none; font-size: 12px; color: var(--ink-3); }
+.st-ic { flex: none; display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; }
+.st-ic .ic { width: 15px; height: 15px; }
+.st-ic.st-todo { background: var(--todo-bg); color: var(--todo); } .st-ic.st-doing { background: var(--doing-bg); color: var(--doing); } .st-ic.st-blocked { background: var(--blocked-bg); color: var(--blocked); }
+.st-ic.st-hold { background: var(--hold-bg); color: var(--hold); } .st-ic.st-done { background: var(--done-bg); color: var(--done); }
+.q-alert { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--blocked); box-shadow: 0 0 0 4px rgb(192 40 28 / .16); }
+/* 프로젝트: 원 하나에 진척 */
+.rings { display: flex; flex-wrap: wrap; gap: 14px; }
+.ring { position: relative; display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: 14px; padding: 12px 22px 12px 12px; border-radius: 999px; min-width: 0;
+  background: var(--panel); border: 1px solid var(--line); backdrop-filter: blur(20px); box-shadow: 0 18px 44px -32px rgb(60 50 140 / .55); transition: transform .2s cubic-bezier(.2, .8, .2, 1); }
+.ring:hover { text-decoration: none; transform: translateY(-3px); }
+.ring svg { width: 64px; height: 64px; grid-area: 1 / 1; }
+.ring-bg { fill: none; stroke: rgb(118 124 152 / .22); stroke-width: 7; }
+.ring-fg { fill: none; stroke: var(--mark); stroke-width: 7; stroke-linecap: round; animation: ring 1.2s cubic-bezier(.3, .7, .2, 1) both; }
+@keyframes ring { from { stroke-dasharray: 0 164; } }
+.ring-n { grid-area: 1 / 1; text-align: center; font-size: 12px; font-weight: 600; color: var(--ink-3); } .ring-n b { color: var(--ink); font-size: 16px; }
+.ring-name { font-weight: 700; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ring .q-alert { position: absolute; left: 58px; top: 12px; }
+/* 들어올 때: 숫자 → 큰 카드 → 줄 → 원 차례로 */
+main.enter .now-n { animation: depth .6s cubic-bezier(.2, .8, .2, 1) both; }
+main.enter .queue li { animation: depth .45s cubic-bezier(.2, .8, .2, 1) both; }
+main.enter .queue li:nth-child(1) { animation-delay: .22s; } main.enter .queue li:nth-child(2) { animation-delay: .28s; } main.enter .queue li:nth-child(n+3) { animation-delay: .34s; }
+main.enter .rings li { animation: depth .45s cubic-bezier(.2, .8, .2, 1) .4s both; }
+@media (max-width: 860px) { .now-head { align-items: flex-start; flex-direction: column-reverse; } .chg-pop { right: auto; left: 0; transform-origin: top left; } .q-proj { display: none; } .ring { flex: 1 1 100%; } }
+@media (prefers-reduced-motion: reduce) { .now-card, .now-card * , .ring-fg, .chg-pop { animation: none !important; transition: none !important; transform: none !important; } }
