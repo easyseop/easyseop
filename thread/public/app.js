@@ -354,7 +354,7 @@
       ${rows.length ? `<div class="scroll-x"><table class="diff"><thead><tr><th>항목</th><th>지금</th><th>저장 후</th></tr></thead><tbody>
         ${rows.map((r) => `<tr><th>${esc(r.label)}</th><td class="from">${esc(r.from)}</td><td class="to">${esc(r.to)}</td></tr>`).join('')}</tbody></table></div>
         ${notes.map((n) => `<p class="note">${esc(n)}</p>`).join('')}` : '<p class="muted">바뀐 항목이 없습니다.</p>'}
-      ${noPass ? `<p class="note err" role="alert">현행 기준 ${!t.may_complete ? `완료 처리는 업무 담당자와 프로젝트 책임자(${esc(t.project_owner ? t.project_owner.name : '')})만 할 수 있습니다.` : `${fst.state !== 'pass' ? `${esc(fst.label)}${iga(fst.label)} ‘${esc(fst.text)}’ 상태여서` : t.decision_open ? '결정 대기 중이어서' : t.failing.length ? `${esc(t.failing.join(', '))} 상태여서` : '현행 기준의 구현 완료 보고가 없어'} 완료 처리할 수 없습니다.`}</p>` : ''}
+      ${noPass ? `<p class="note err" role="alert">${!t.may_complete ? `완료 처리는 업무 담당자와 프로젝트 책임자(${esc(t.project_owner ? t.project_owner.name : '')})만 할 수 있습니다.` : `${fst.state !== 'pass' ? `현행 기준 ${esc(fst.label)}${iga(fst.label)} ‘${esc(fst.text)}’ 상태여서` : t.decision_open ? '결정 대기 중이어서' : t.failing.length ? `${esc(t.failing.join(', '))} 상태여서` : '현행 기준의 구현 완료 보고가 없어'} 완료 처리할 수 없습니다.`}</p>` : ''}
       <div class="form-act"><button class="btn primary" data-act="edit-save" ${rows.length && !noPass ? '' : 'disabled'}>저장</button><button class="btn ghost" data-act="edit-back">수정 계속</button></div></section>`;
   }
   function decisionPanel(t) {
@@ -393,7 +393,8 @@
     const fs0 = t.stages.find((x) => x.key === 'func');
     if (!S.ui.kind && built && t.track === 'build' && t.status !== 'done' && fs0 && fs0.state === 'fail' && !fs0.requested_to) { S.ui.kind = 'impl'; S.ui.after = 'review'; }
     const im0 = t.stages.find((x) => x.key === 'impl');
-    if (!S.ui.kind && built && t.track === 'build' && t.status !== 'done' && im0 && im0.state === 'none' && t.criteria_version > 1 && fs0 && fs0.state === 'none' && !fs0.requested_to && t.next_owner && t.next_owner.id === S.viewer) { S.ui.kind = 'impl'; S.ui.after = 'review'; }
+    // 만드는 업무의 담당자가 주 버튼으로 결과를 남길 때, 현행 기준의 구현 완료 보고가 아직 없으면 그것이 기본값이다.
+    if (!S.ui.kind && S.ui.recHero && t.track === 'build' && t.status !== 'done' && !t.decision_open && t.assignee && t.assignee.id === S.viewer && im0 && im0.state !== 'pass' && fs0 && !fs0.requested_to && t.next_owner && t.next_owner.id === S.viewer) { S.ui.kind = 'impl'; S.ui.after = 'review'; }
     if (!S.ui.kind && !S.ui.after && t.status !== 'done' && t.next_owner && t.next_owner.id === S.viewer && fs0 && fs0.state === 'redo' && !fs0.requested_to) { S.ui.kind = 'note'; S.ui.after = 'review'; }
     const k = kinds.some((x) => x[0] === S.ui.kind) ? S.ui.kind : 'note', oc = S.ui.outcome || '', canPass = t.status !== 'done';
     let after = canPass ? S.ui.after || 'keep' : 'keep';
@@ -402,7 +403,7 @@
     const others = t.members.filter((u) => u.id !== S.viewer);
     // 요청할 단계: 기본은 제3자 단계. 제3자 단계가 통과해 있고 뒤 단계가 실패했으면 그 단계를 다시 요청한다.
     const f3 = t.stages.find((x) => x.key === 'func');
-    const later = f3 && f3.state === 'pass' ? t.stages.find((x) => !['impl', 'func'].includes(x.key) && x.state === 'fail') : null;
+    const later = k !== 'impl' && f3 && f3.state === 'pass' ? t.stages.find((x) => !['impl', 'func'].includes(x.key) && x.state === 'fail') : null;
     const reviewStage = later || f3, reviewName = reviewStage ? reviewStage.label : '제3자 검수', reviewKey = reviewStage ? reviewStage.key : 'func';
     const okFor = (u) => (later ? u.kind !== 'ai' : !t.did_work.includes(u.id));
     const canReview = others.some(okFor);
@@ -415,6 +416,10 @@
     const lose = k === 'impl' ? t.stages.filter((x) => x.key !== 'impl' && ['pass', 'fail'].includes(x.state)).map((x) => x.label) : [];
     if (lose.length) will.push(`현행 기준의 ${lose.join(', ')} 결과는 효력을 잃으며, 재검증이 필요합니다.`);
     if (lose.length && after === 'keep' && /통과를 확인하고 업무를 완료 처리한다$/.test(t.next_action || '')) will.push(`다음 조치는 ‘${lose[0]}${eul(lose[0])} 다시 요청한다’로 변경됩니다.`);
+    const implNone = t.track === 'build' && im0 && im0.state !== 'pass';
+    let caution = false;
+    if (k === 'note' && after === 'review' && !later && implNone) { caution = true; will.push('현행 기준의 구현 완료 보고가 없습니다. 이대로 요청하면 통과해도 완료 처리할 수 없습니다. 구현을 마쳤다면 종류를 ‘구현 완료 보고’로 선택해 주세요.'); }
+    if (k === 'func' && implNone) { caution = true; will.push('구현 완료 보고가 없는 상태입니다. 통과로 기록해도 구현 완료 보고 뒤 다시 검증해야 합니다.'); }
     if (k === 'impl' && after === 'keep' && t.status !== 'done') will.push('검증을 맡을 사람이 지정되지 않습니다.');
     if (k === 'func' && !t.decision_open && t.next_owner && t.next_owner.id !== S.viewer && t.assignee && t.assignee.id !== S.viewer && after === 'keep' && t.status !== 'done') will.push(`다음 조치 담당자가 업무 담당자 ${t.assignee.name}(${t.assignee.team}) 님으로 변경됩니다.`);
     if (stage && t.status === 'done' && (k === 'impl' || oc === 'fail')) will.push('업무가 완료에서 진행 중으로 돌아갑니다.');
@@ -425,7 +430,7 @@
     if (after === 'work') will.push(`업무 담당자와 다음 조치 담당자가 모두 그 사람으로 바뀝니다.${t.status === 'todo' ? ' 상태는 진행 중으로 바뀝니다.' : ''}`);
     if (after === 'review') will.push(`업무 담당자는 그대로이고, 요청받은 사람이 다음 조치 담당자가 됩니다.${t.status === 'todo' ? ' 상태는 진행 중으로 바뀝니다.' : ''}`);
     return `<form id="rec-form" class="form rec-form">
-      <label ${kinds.length > 1 ? '' : 'hidden'}>종류<select id="r-kind" name="kind" data-act="rec-kind">${kinds.map(([v, l]) => `<option value="${v}" ${k === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>${k === 'impl' ? '<small class="hint">수정 없이 검증만 다시 요청할 때는 종류를 ‘메모’로 선택해 주세요.</small>' : k === 'note' && later && built ? `<small class="hint">코드를 고쳤다면 ‘구현 완료 보고’로 선택해 주세요. 이 경우 ${esc(f3.label)}도 다시 받아야 합니다.</small>` : ''}</label>
+      <label ${kinds.length > 1 ? '' : 'hidden'}>종류<select id="r-kind" name="kind" data-act="rec-kind">${kinds.map(([v, l]) => `<option value="${v}" ${k === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>${k === 'impl' ? `<small class="hint">${fs0 && ['fail', 'redo'].includes(fs0.state) ? '수정 없이 검증만 다시 요청할 때는 종류를 ‘메모’로 선택해 주세요.' : '아직 구현 중이어서 메모만 남길 때는 종류를 ‘메모’로 선택해 주세요.'}</small>` : k === 'note' && later && built ? `<small class="hint">코드를 고쳤다면 ‘구현 완료 보고’로 선택해 주세요. 이 경우 ${esc(f3.label)}도 다시 받아야 합니다.</small>` : ''}</label>
       <fieldset ${needs ? '' : 'hidden'}><legend>결과</legend>
         <label class="radio"><input type="radio" name="outcome" id="r-pass" value="pass" ${oc === 'pass' ? 'checked' : ''} data-act="rec-outcome">${outWord(t, k, 'pass')}</label>
         <label class="radio"><input type="radio" name="outcome" id="r-fail" value="fail" ${oc === 'fail' ? 'checked' : ''} data-act="rec-outcome">${outWord(t, k, 'fail')}</label></fieldset>
@@ -442,7 +447,7 @@
       ${after === 'review' && !others.some((u) => !t.did_work.includes(u.id)) ? '' : ''}
       ${after === 'keep' ? '' : `<label>${after === 'review' ? (later ? `${esc(reviewName)} 요청 대상` : t.track === 'check' ? '검수 요청 대상' : '검증 요청 대상') : '인계 대상'} <small>(필수)</small><select id="r-to" name="to" required data-act="rec-to"><option value="">선택해 주세요</option>${others.filter((u) => after !== 'review' || okFor(u)).map((u) => `<option value="${u.id}" ${S.ui.to === u.id ? 'selected' : ''}>${esc(u.name)} · ${esc(u.team)}</option>`).join('')}</select></label>
         <label>${after === 'review' ? '요청 내용' : '인계 후 조치'} <small>(필수)</small><input id="r-act" name="act" maxlength="500" required value="${esc(S.ui.act != null ? S.ui.act : after === 'review' && later ? `보완 내용을 ${reviewName}${ro(reviewName)} 다시 확인하고 결과를 기록한다` : after === 'review' ? (t.track === 'check' ? '결과를 검수하고 검수 결과를 기록한다' : '결과를 검증하고 검증 결과를 기록한다') : '')}"></label>`}
-      ${will.length ? `<div class="note wide will ${lose.length ? 'warn' : ''}"><b>저장 시</b><ul>${will.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>` : ''}
+      ${will.length ? `<div class="note wide will ${lose.length || caution ? 'warn' : ''}"><b>저장 시</b><ul>${will.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>` : ''}
       <div class="form-act wide"><button class="btn primary" type="submit" ${noOutcome ? 'disabled' : ''}>${stage && k !== 'impl' && oc ? `‘${esc(ow)}’${ro(ow)} 기록 저장` : '기록 저장'}</button><button class="btn ghost" type="button" data-act="rec-close">작성 취소</button></div></form>`;
   }
   function viewTask(t, part) {

@@ -414,6 +414,9 @@
   const mayComplete = (state, task, uid) => uid === task.assignee_id || uid === projectOwner(state, task);
   // 만드는 업무는 현행 기준의 구현 완료 보고가 있어야 완료할 수 있다.
   const implMissing = (st, task) => task.track !== 'check' && !st.some((x) => x.key === 'impl' && x.state === 'pass');
+  // 시스템이 만드는 다음 조치 문구들. 이 모양이 아니면 사람이 쓴 것으로 보고 고치지 않는다.
+  const SYS_NEXT = [/통과를 확인하고 업무를 완료 처리한다$/, /통과를 확인하고 남은 조치를 정한다$/, /에서 지적된 내용을 보완하고 (.+ )?다시 요청한다$/, /실패 원인을 확인하고 고친 뒤 다시 검증을 요청한다$/,
+    /^다시 구현한 내용의 검증을 요청한다$/, /^구현 완료를 보고하고 .+ (다시 )?요청한다$/, /^바뀐 완료 조건을 반영해 구현 완료를 보고하고 .+ 요청한다$/, /^현행 기준으로 .+ 요청한다$/, /^제3자 (기능 검증을|검수를) 다시 요청한다$/];
   const stage_label = (defs, key) => (defs.find((d) => d.key === key) || {}).label || '검증';
   const stageDefs = (task) => (task.track === 'check' ? [Object.assign({}, STAGES[1], { label: '제3자 검수', pass: '검수 통과', fail: '반려', none: '미실시' })] : STAGES);
   const kindLabel = (task, kind) => { const d = stageDefs(task).find((x) => x.key === kind); return d ? (kind === 'impl' ? KINDS.impl : d.label) : KINDS[kind]; };
@@ -468,7 +471,7 @@
       criteria_version: t.criteria_version,
       stages: stagesOf(state, t).map((s) => ({ key: s.key, label: s.label, state: s.state, text: s.text, previous: s.previous && { version: s.previous.version, text: s.previous.text, void_reason: s.previous.void_reason } })),
       decision_open: !!(t.decision && !t.decision.chosen), track: t.track,
-      failing: stagesOf(state, t).filter((x) => x.state === 'fail').map((x) => `${x.label} ${x.text}`),
+      failing: stagesOf(state, t).filter((x) => x.state === 'fail').map((x) => `${x.label} ${x.text.replace(/^배포 /, '')}`),
       redo: stagesOf(state, t).filter((x) => x.state === 'redo').map((x) => `${x.label} ${x.text}`),
     };
   }
@@ -981,30 +984,24 @@
             logChange(state, task, `${lost.join(', ')} 재검증 필요`, uid, now);
             touched = true;
           }
-          // 통과를 근거로 써 둔 다음 조치는, 그 통과가 더는 완료의 근거가 아니게 되면(효력 상실, 완료 조건 변경, 다른 단계 실패) 실제 할 일로 바꾼다.
-          if (task.status !== 'done' && /통과를 확인하고 업무를 완료 처리한다$/.test(task.next_action)) {
-            const f = stNow.find((x) => x.key === 'func'), bad = stNow.find((x) => x.state === 'fail');
-            const na = !f ? null : f.state === 'pass' && !bad && implMissing(stNow, task) ? `구현 완료를 보고하고 ${f.label}${eulCore(f.label)} 다시 요청한다` : f.state === 'redo' ? `${f.label}${eulCore(f.label)} 다시 요청한다`
-              : f.state === 'none' ? (stNow.some((x) => x.key === 'impl' && x.state === 'none') ? `바뀐 완료 조건을 반영해 구현 완료를 보고하고 ${f.label}${eulCore(f.label)} 요청한다` : `현행 기준으로 ${f.label}${eulCore(f.label)} 요청한다`)
-              : bad ? (bad.key === 'func' ? `${bad.label}에서 지적된 내용을 보완하고 다시 요청한다` : `${bad.label}에서 지적된 내용을 보완하고 ${bad.label}${eulCore(bad.label)} 다시 요청한다`) : null;
-            if (na) {
+          // 시스템이 써 둔 다음 조치는 저장할 때마다 지금 상태에서 다시 정한다. 사람이 직접 쓴 다음 조치와, 다른 사람에게 요청이 가 있는 동안의 문구는 건드리지 않는다.
+          if (task.status !== 'done' && !(task.decision && !task.decision.chosen) && task.next_owner_id === task.assignee_id && SYS_NEXT.some((re) => re.test(task.next_action))) {
+            const f = stNow.find((x) => x.key === 'func'), bad = stNow.find((x) => x.state === 'fail' && x.key !== 'func');
+            const noImpl = implMissing(stNow, task), e = f ? eulCore(f.label) : '';
+            const na = !f ? null
+              : noImpl ? (task.criteria_version > 1 && f.state === 'none' ? `바뀐 완료 조건을 반영해 구현 완료를 보고하고 ${f.label}${e} 요청한다` : `구현 완료를 보고하고 ${f.label}${e} ${f.state === 'none' ? '요청한다' : '다시 요청한다'}`)
+              : f.state === 'fail' ? `${f.label}에서 지적된 내용을 보완하고 다시 요청한다`
+              : f.state === 'redo' ? `${f.label}${e} 다시 요청한다`
+              : f.state === 'none' ? `현행 기준으로 ${f.label}${e} 요청한다`
+              : bad ? `${bad.label}에서 지적된 내용을 보완하고 ${bad.label}${eulCore(bad.label)} 다시 요청한다`
+              : `${f.label} 통과를 확인하고 업무를 완료 처리한다`;
+            if (na && na !== task.next_action) {
               if (res.body.saved.changes) res.body.saved.changes.push({ field: 'next_action', label: '다음 조치', from: task.next_action, to: na });
               res.body.saved.summary = (res.body.saved.summary || '') + ` 다음 조치는 ‘${na}’로 변경되었습니다.`;
               task.next_action = na;
-              if (task.handoff_kind === 'result' && !(f.state === 'pass' && !bad)) { task.handoff_kind = f.state === 'redo' ? 'void' : f.state === 'none' ? 'criteria' : 'fail'; task.handoff_from = uid; task.handed_at = now; }
-              touched = true;
-            }
-          }
-          // 반대 방향: 실패를 전제로 써 둔 다음 조치는, 실패가 풀려 완료할 수 있게 되면 완료 안내로 바꾼다.
-          if (task.status !== 'done' && !(task.decision && !task.decision.chosen)
-            && /(에서 지적된 내용을 보완하고 (.+ )?다시 요청한다|실패 원인을 확인하고 고친 뒤 다시 검증을 요청한다)$/.test(task.next_action)) {
-            const f = stNow.find((x) => x.key === 'func');
-            if (f && f.state === 'pass' && !implMissing(stNow, task) && !stNow.some((x) => x.state === 'fail' || x.state === 'redo')) {
-              const na = `${f.label} 통과를 확인하고 업무를 완료 처리한다`;
-              if (res.body.saved.changes) res.body.saved.changes.push({ field: 'next_action', label: '다음 조치', from: task.next_action, to: na });
-              res.body.saved.summary = (res.body.saved.summary || '') + ` 다음 조치는 ‘${na}’로 변경되었습니다.`;
-              task.next_action = na; task.next_owner_id = task.assignee_id || task.next_owner_id;
-              task.handoff_kind = 'result'; task.handoff_from = uid; task.handed_at = now;
+              const canDone = f.state === 'pass' && !bad && !noImpl;
+              if (canDone) { task.handoff_kind = 'result'; task.handoff_from = uid; task.handed_at = now; }
+              else if (task.handoff_kind === 'result') { task.handoff_kind = f.state === 'redo' ? 'void' : f.state === 'none' ? 'criteria' : 'fail'; task.handoff_from = uid; task.handed_at = now; }
               touched = true;
             }
           }

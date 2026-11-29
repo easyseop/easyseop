@@ -606,3 +606,23 @@ test('완료 처리는 업무 담당자와 프로젝트 책임자만 하고, 만
   const d = send(s, 'u_dev', 'PATCH', 'tasks/t6', { rev: s.tasks.t6.rev, fields: { status: 'done' } }, 'c');
   assert.equal(d.status, 422); assert.match(d.body.error, /구현 완료 보고/);
 });
+
+test('시스템이 쓴 다음 조치는 저장할 때마다 지금 상태와 맞게 다시 정해진다', () => {
+  const s = mk();
+  const na = () => s.tasks.t6.next_action;
+  send(s, 'u_dev', 'POST', 'tasks/t6/records', { kind: 'impl', body: '구현', criteria_version: 1 }, 'a');
+  send(s, 'u_jisu1', 'POST', 'tasks/t6/records', { kind: 'func', outcome: 'pass', body: '확인', evidence: 'x', criteria_version: 1 }, 'b');
+  send(s, 'u_new', 'POST', 'tasks/t6/records', { kind: 'field', outcome: 'fail', body: '안 됨', evidence: 'x', criteria_version: 1 }, 'c');
+  assert.match(na(), /실사용자 검증을 다시 요청한다$/);
+  send(s, 'u_dev', 'POST', 'tasks/t6/records', { kind: 'impl', body: '고침', criteria_version: 1 }, 'd'); // 구현을 다시 보고하면 실패는 사라지고 제3자 검증부터 다시
+  assert.equal(na(), '제3자 기능 검증을 다시 요청한다');
+  const s2 = mk(); // 구현 보고 없이 통과 → 구현 보고
+  send(s2, 'u_jisu1', 'POST', 'tasks/t6/records', { kind: 'func', outcome: 'pass', body: '확인', evidence: 'x', criteria_version: 1 }, 'a');
+  assert.match(s2.tasks.t6.next_action, /^구현 완료를 보고하고/);
+  send(s2, 'u_dev', 'POST', 'tasks/t6/records', { kind: 'impl', body: '구현', criteria_version: 1 }, 'b');
+  assert.equal(s2.tasks.t6.next_action, '제3자 기능 검증을 다시 요청한다');
+  const s3 = mk(); // 사람이 쓴 다음 조치는 그대로
+  const before = s3.tasks.t9.next_action;
+  send(s3, 'u_dev', 'POST', 'tasks/t9/records', { kind: 'impl', body: '구현', criteria_version: 1 }, 'a');
+  assert.equal(s3.tasks.t9.next_action, before);
+});
