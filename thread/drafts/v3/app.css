@@ -575,3 +575,16 @@ li.sg { background: none; border: 0; color: var(--ink); }
   .form { grid-template-columns: minmax(0, 1fr); }
   .side { flex-wrap: wrap; }
 }
+
+/* 홈의 프로젝트: 구슬 구간마다 그 중간 목표의 이름을 짧게 붙인다. 구간 폭과 같은 비율로 놓여 어느 구슬이 어느 단계인지 바로 읽힌다. */
+.seg-names { display: flex; width: 100%; margin-top: -2px; }
+.sn { flex: var(--n, 1) 1 0; min-width: 0; display: flex; align-items: baseline; gap: 5px; padding: 0 6px 0 4px; font-size: 12px; color: var(--ink-3); }
+.sn > i { flex: none; font-style: normal; font-weight: 700; font-variant-numeric: tabular-nums; }
+.sn .clip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sn.ms-done { color: var(--ink-2); } .sn.ms-done .clip { text-decoration: line-through; text-decoration-color: var(--ink-3); }
+.sn.ms-current { color: var(--thread); font-weight: 650; }
+.sn .here { flex: none; font-size: 11px; font-weight: 700; padding: 0 6px; border-radius: 5px; background: var(--thread); color: #fff; }
+.goal-gap { flex: none; width: 17px; }
+.proj-now:empty { display: none; }
+.proj { grid-template-columns: minmax(0, 1fr); } .proj > * { min-width: 0; }
+.seg-names { overflow: hidden; } .sn { overflow: hidden; } .sn .clip { flex: 0 1 auto; }
