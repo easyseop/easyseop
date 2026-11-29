@@ -608,3 +608,19 @@ li.sg { background: none; border: 0; color: var(--ink); }
 .gap-row .clip, .gap-what.clip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 1000px) { .brief { grid-template-columns: minmax(0, 1fr); } .gap-row { grid-template-columns: auto minmax(0, 1fr); } .gap-what { grid-column: 2; } }
 .brief-big { display: block; } .brief-big .brief-of { margin-left: 10px; } .brief + .panel { margin-top: 2px; }
+.brief-eta { font-size: 14px; color: var(--ink-2); } .brief-eta small { color: var(--ink-3); margin-right: 8px; font-size: 12px; font-weight: 650; } .brief-eta b { color: var(--ink); }
+/* 요구사항 줄의 단계 점: 구현 · 제3자 · 실사용자 · 배포 */
+.rs { margin-left: auto; flex: none; display: inline-flex; gap: 4px; align-items: center; padding-left: 12px; }
+.rs-d { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--edge); background: transparent; }
+.rs-pass { background: var(--done); border-color: var(--done); } .rs-part { border-color: var(--done); background: linear-gradient(90deg, var(--done) 50%, transparent 50%); }
+.rs-fail { background: var(--blocked); border-color: var(--blocked); border-radius: 3px; } .rs-redo { border-color: var(--hold); border-style: dashed; } .rs-na { border-color: transparent; background: var(--line, #d9dcea); width: 6px; height: 2px; border-radius: 1px; border: 0; }
+.rs-legend { margin-left: auto; display: inline-flex; gap: 10px; align-items: center; font-size: 12px; color: var(--ink-3); }
+
+/* 프로젝트 맨 위: 한 판, 세 줄(남은 양 · 지도 · 달라진 것) */
+.map-panel { display: grid; gap: 12px; }
+.map-panel > .brief-big { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; font-size: 19px; margin: 0; }
+.map-panel .brief-eta { font-size: 14px; font-weight: 600; color: var(--ink-2); cursor: help; border-bottom: 1px dotted var(--ink-3); }
+.map-panel .brief-me { margin-left: auto; font-size: 13px; font-weight: 700; padding: 5px 12px; border-radius: 9px; background: var(--thread); color: #fff; } .map-panel .brief-me:hover { text-decoration: none; }
+.brief-since { border-top: 1px solid var(--line, #dfe2ee); padding-top: 10px; }
+.brief-since > summary { cursor: pointer; font-size: 14px; color: var(--ink-2); list-style-position: inside; } .brief-since > summary b { color: var(--thread-ink); }
+.brief-since .gap { margin-top: 8px; }

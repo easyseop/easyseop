@@ -261,6 +261,13 @@
   /* ───────── 화면: 프로젝트 ───────── */
   // 상태 표시: 막힘·보류는 낱말까지, 나머지는 구슬 모양만(위의 상태 단추 줄이 범례다).
   const stMark = (st) => (['blocked', 'hold'].includes(st) ? chip(st) : `<span class="st st-${st}" title="${STATUS[st]}">${icon(st)}<span class="sr">${STATUS[st]}</span></span>`);
+  // 요구사항 한 줄에서 "됐다고 한 것"과 "확인된 것"을 가른다: 구현 · 제3자 · 실사용자 · 배포 네 칸.
+  const SG_NAME = { impl: '구현', func: '제3자 검증', field: '실사용자 검증', deploy: '운영 배포' };
+  const SG_WORD = { pass: '통과', fail: '실패', redo: '재검증 필요', part: '일부 통과', none: '미실시', na: '해당 없음' };
+  function stageDots(r) {
+    if (!r.stages) return '';
+    return `<span class="rs" role="img" aria-label="${esc(r.stages.map((x) => `${SG_NAME[x.key]} ${SG_WORD[x.state]}`).join(', '))}">${r.stages.map((x) => `<i class="rs-d rs-${x.state}" title="${SG_NAME[x.key]}: ${SG_WORD[x.state]}"></i>`).join('')}</span>`;
+  }
   function reqRow(r, focus, later) {
     const single = r.tasks.length === 1 && r.tasks[0].title.replace(/\s/g, '') === r.title.replace(/\s/g, '') ? r.tasks[0] : null;
     const tail = (t) => (t.status === 'done' ? '' : `<div class="t-next">${nextLine(t, true)}</div>${t.blocked_reason ? `<p class="t-reason">${reasonLine(t)}</p>` : ''}`);
@@ -273,7 +280,7 @@
     const tasks = r.tasks.map((t) => `
       <li class="trow ${t.status === 'done' ? 'is-done' : ''}"><div class="t-what">${same ? '<i class="st-gap" aria-hidden="true"></i>' : stMark(t.status)}<span class="t-ttl"><a href="#task-${t.id}">${esc(t.title)}</a>${flags(t)}</span></div>${tail(t)}</li>`).join('');
     return `<li class="${cls}" id="req-${r.id}" data-status="${r.status}">
-      <div class="req-head">${later ? `<span class="st st-none" title="후순위">${icon('none')}<span class="sr">후순위</span></span>` : stMark(r.status)}<h4>${esc(r.title)}</h4></div>
+      <div class="req-head">${later ? `<span class="st st-none" title="후순위">${icon('none')}<span class="sr">후순위</span></span>` : stMark(r.status)}<h4>${esc(r.title)}</h4>${stageDots(r)}</div>
       ${r.note ? `<p class="req-note">${esc(r.note)}</p>` : ''}
       ${!tasks ? '' : r.status === 'done' && focus !== r.id ? `<details class="fold-s"><summary>업무 ${r.tasks.length}건</summary><ul class="tasks">${tasks}</ul></details>` : `<ul class="tasks">${tasks}</ul>`}
       ${r.hidden_tasks ? `<p class="req-note lock">${icon('lock')}열람 제한 업무 ${r.hidden_tasks}건</p>` : (!tasks && !r.note ? '<p class="req-note">연결된 업무 없음</p>' : '')}</li>`;
@@ -286,13 +293,14 @@
     const pm = new Map(p.progress.milestones.map((m) => [m.id, m]));
     const stateOf = (m) => (pm.get(m.id) || {}).state || 'upcoming';
     let bi = 0;
-    const map = `<section class="panel map-panel" aria-label="진척">
+    const mapOpen = `<section class="panel map-panel" aria-label="진척">`;
+    const map0 = `
         <div class="map-ends"><span><small>시작</small>${esc(p.start)}</span><span><small>최종 목표</small>${esc(p.finish)}</span></div>
         <ol class="map">${p.milestones.map((m, i) => {
           const d = m.requirements.filter((r) => r.status === 'done').length, st = stateOf(m);
           return `<li class="mcol ms-${st}"><div class="seg ms-${st}">${m.requirements.map((r) => `<button class="bd bd-${r.status}" style="--i:${bi++}" data-act="goto" data-v="req-${r.id}" title="${esc(r.title)} · ${STATUS[r.status]}" aria-label="${esc(r.title)}, ${STATUS[r.status]}">${icon(r.status)}</button>`).join('')}</div>
             <button class="mlabel" data-act="goto" data-v="mile-${m.id}"><i class="no"><span class="sr">중간 목표 </span>${i + 1}</i><b>${esc(m.title)}</b><span class="cnt">${d}/${m.requirements.length}${st === 'current' ? ' <em class="now">현재 위치</em>' : ''}</span></button></li>`;
-        }).join('')}<li class="map-goal" aria-hidden="true"><i class="goal"></i></li></ol></section>`;
+        }).join('')}<li class="map-goal" aria-hidden="true"><i class="goal"></i></li></ol>`;
     // 브리핑: 들어오자마자 두 가지를 답한다 — 성공 조건까지 얼마나 남았나, 마지막으로 본 뒤 무엇이 달라졌나.
     // 문장은 지어 쓰지 않고 기록에서 계산한 것만 적는다.
     const hm = S.home, sc = hm && hm.since;
@@ -302,21 +310,18 @@
     const groups = []; (sc ? sc.changes.filter((c) => c.project.id === p.id) : []).forEach((c) => { const r = reqOf.get(c.task_id); if (!r) return; let g = groups.find((x) => x.r.id === r.id); if (!g) { g = { r, items: [] }; groups.push(g); } g.items.push(c); });
     const nCh = groups.reduce((a, g) => a + g.items.length, 0);
     const parts = [['doing', '진행 중'], ['blocked', '막힘'], ['hold', '보류'], ['todo', '시작 전']].filter(([k]) => n(k)).map(([k, w]) => `<span class="bp bp-${k}">${icon(k)}${w} ${n(k)}</span>`).join('');
-    const brief = `<section class="brief" aria-label="프로젝트 브리핑">
-        <div class="panel brief-now"><h2>성공 조건까지</h2>
-          <p class="brief-big">${remain ? `요구사항 <b>${remain}개</b> 남음` : '<b>모두 완료</b>'}<span class="brief-of">${p.progress.total}개 중 ${p.progress.done}개 완료</span></p>
-          <p class="brief-goal"><small>성공 조건</small>${esc(p.start)} <span aria-hidden="true">→</span> <b>${esc(p.finish)}</b></p>
-          ${parts ? `<p class="brief-parts"><small>남은 ${remain}개</small>${parts}</p>` : ''}
-          ${myDec + myHand ? `<p class="brief-me"><a href="#home"><b>내 차례 ${myDec + myHand}건</b>${myDec ? ` · 결정 ${myDec}건이 기다립니다` : ''}</a></p>` : ''}</div>
-        <div class="panel brief-since"><h2>${sc && sc.at ? `마지막 확인 이후 <small>${esc(abs(sc.at))}부터</small>` : '최근 변화'}</h2>
-          ${groups.length ? `<p class="brief-big">요구사항 <b>${groups.length}개</b>가 달라짐<span class="brief-of">기록 ${nCh}건</span></p>
-            <ul class="gap">${groups.map((g) => `<li><button class="gap-row" data-act="goto" data-v="req-${g.r.id}">${chip(g.r.status)}<b class="clip">${esc(g.r.title)}</b><span class="gap-what clip">${esc(g.items[0].text)}${g.items.length > 1 ? ` <small>외 ${g.items.length - 1}건</small>` : ''}</span></button></li>`).join('')}</ul>`
-            : '<p class="brief-big">달라진 것이 없습니다</p>'}</div></section>`;
+    // 프로젝트 화면 맨 위는 한 판이다: 남은 양(과 예상) 한 줄 → 진척 지도 → 마지막 확인 이후 달라진 것(접힘).
+    const etaText = p.pace && p.pace.eta_days ? `지금 속도면 약 ${p.pace.eta_days >= 14 ? Math.round(p.pace.eta_days / 7) + '주' : p.pace.eta_days + '일'}` : '';
+    const etaWhy = p.pace ? (p.pace.eta_days ? `최근 ${p.pace.window_days}일 동안 요구사항 ${p.pace.done_recent}개 완료 기준${p.pace.blocked ? ` · 막힘 ${p.pace.blocked}개가 풀려야 함` : ''}` : `최근 ${p.pace.window_days}일 동안 완료된 요구사항이 없어 예상할 수 없습니다`) : '';
+    const headline = `<p class="brief-big">${remain ? `요구사항 <b>${remain}개</b> 남음` : '요구사항 <b>모두 완료</b>'}${remain && etaText ? `<span class="brief-eta" title="${esc(etaWhy)}">${etaText}</span>` : ''}
+        ${myDec + myHand ? `<a class="brief-me" href="#home">내 차례 ${myDec + myHand}건</a>` : ''}</p>`;
+    const sinceLine = groups.length ? `<details class="brief-since"><summary>${sc && sc.at ? '마지막 확인 이후' : '최근'} 요구사항 <b>${groups.length}개</b>가 달라짐</summary>
+          <ul class="gap">${groups.map((g) => `<li><button class="gap-row" data-act="goto" data-v="req-${g.r.id}">${chip(g.r.status)}<b class="clip">${esc(g.r.title)}</b><span class="gap-what clip">${esc(g.items[0].text)}${g.items.length > 1 ? ` <small>외 ${g.items.length - 1}건</small>` : ''}</span></button></li>`).join('')}</ul></details>` : '';
+    const brief = '';
     return `
       <header class="page-head row"><div><h1>${esc(p.name)}${p.id === 'p0' ? ' <span class="tag">실제 개발 현황</span>' : ''}</h1>
         <p class="goal-line"><span>목표</span>${esc(p.goal)}</p></div></header>
-      ${brief}
-      ${map}
+      ${mapOpen}${headline}${map0}${sinceLine}</section>
       <div class="filters" role="group" aria-label="상태로 걸러 보기">
         <button class="fbtn ${f === 'all' ? 'on' : ''}" aria-pressed="${f === 'all'}" data-act="filter" data-v="all">전체 ${all.length}</button>
         ${counts.map(([k, c]) => `<button class="fbtn ${f === k ? 'on' : ''} ${c ? '' : 'zero'}" aria-pressed="${f === k}" data-act="filter" data-v="${k}">${icon(k)}${STATUS[k]} ${c}</button>`).join('')}
