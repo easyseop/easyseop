@@ -429,7 +429,8 @@ test('요청받지 않은 사람이 검증 결과를 남겨도 업무가 업무 
   const r = send(s, 'u_dev', 'POST', 'tasks/t010/records', { kind: 'func', outcome: 'pass', body: '확인', evidence: 'x', criteria_version: 1 }, 'a');
   assert.equal(r.body.task.next_owner.id, 'ai_claude');
   assert.ok(r.body.task.next_action.includes('완료 처리'));
-  assert.equal(r.body.task.can_complete, true);
+  assert.equal(r.body.task.can_complete, false); // 결과를 남긴 사람은 완료 처리할 수 없다
+  assert.equal(get(s, 'ai_claude', 'tasks/t010').body.task.can_complete, true);
 });
 
 test('검증 요청은 요청 기록으로 남고 단계에 요청됨으로 보이며, 완료하면 진행 상황이 갱신된다', () => {
@@ -575,5 +576,33 @@ test('뒤 단계의 실패가 통과로 바뀌면 다음 조치가 실패 때 �
   const p = send(s, 'u_new', 'POST', 'tasks/t6/records', { kind: 'deploy', outcome: 'pass', body: '배포됨', evidence: 'x', criteria_version: 1 }, 'd');
   assert.equal(p.status, 200, JSON.stringify(p.body).slice(0, 200));
   assert.match(p.body.task.next_action, /통과를 확인하고 업무를 완료 처리한다$/);
-  assert.equal(p.body.task.can_complete, true); assert.equal(p.body.task.next_owner.id, 'u_dev');
+  assert.equal(get(s, 'u_dev', 'tasks/t6').body.task.can_complete, true); assert.equal(p.body.task.next_owner.id, 'u_dev');
+});
+
+test('실사용자 검증이 실패하면 그 단계를 다시 요청하고, 요청받은 사람의 결과로 담당자에게 돌아간다', () => {
+  const s = mk();
+  send(s, 'u_dev', 'POST', 'tasks/t6/records', { kind: 'impl', body: '구현', criteria_version: 1 }, 'a');
+  send(s, 'u_jisu1', 'POST', 'tasks/t6/records', { kind: 'func', outcome: 'pass', body: '확인', evidence: 'x', criteria_version: 1 }, 'b');
+  const f = send(s, 'u_new', 'POST', 'tasks/t6/records', { kind: 'field', outcome: 'fail', body: '안 됨', evidence: 'x', criteria_version: 1 }, 'c');
+  assert.equal(f.body.task.next_action, '실사용자 검증에서 지적된 내용을 보완하고 실사용자 검증을 다시 요청한다');
+  assert.equal(send(s, 'u_dev', 'POST', 'tasks/t6/records', { kind: 'note', body: '보완', rev: s.tasks.t6.rev, handoff: { next_owner_id: 'ai_codex', next_action: '다시 확인', purpose: 'review', stage: 'field' } }, 'd0').status, 422);
+  const q = send(s, 'u_dev', 'POST', 'tasks/t6/records', { kind: 'note', body: '보완', rev: s.tasks.t6.rev, handoff: { next_owner_id: 'u_new', next_action: '다시 확인', purpose: 'review', stage: 'field' } }, 'd');
+  assert.equal(q.status, 200, JSON.stringify(q.body).slice(0, 200));
+  const st = q.body.task.stages; assert.equal(st.find((x) => x.key === 'field').requested_to.id, 'u_new'); assert.equal(st.find((x) => x.key === 'func').requested_to, null);
+  assert.equal(q.body.task.review_stage, 'field');
+  const p = send(s, 'u_new', 'POST', 'tasks/t6/records', { kind: 'field', outcome: 'pass', body: '됨', evidence: 'x', criteria_version: 1 }, 'e');
+  assert.equal(p.body.task.next_owner.id, 'u_dev'); assert.match(p.body.task.next_action, /통과를 확인하고 업무를 완료 처리한다$/); assert.equal(get(s, 'u_dev', 'tasks/t6').body.task.can_complete, true);
+});
+
+test('완료 처리는 업무 담당자와 프로젝트 책임자만 하고, 만드는 업무는 구현 완료 보고가 있어야 한다', () => {
+  let s = mk();
+  send(s, 'u_dev', 'POST', 'tasks/t6/records', { kind: 'impl', body: '구현', criteria_version: 1 }, 'a');
+  send(s, 'u_jisu1', 'POST', 'tasks/t6/records', { kind: 'func', outcome: 'pass', body: '확인', evidence: 'x', criteria_version: 1 }, 'b');
+  assert.equal(send(s, 'u_jisu1', 'PATCH', 'tasks/t6', { rev: s.tasks.t6.rev, fields: { status: 'done' } }, 'c').status, 422);
+  assert.equal(send(s, 'u_me', 'PATCH', 'tasks/t6', { rev: s.tasks.t6.rev, fields: { status: 'done' } }, 'd').status, 200);
+  s = mk(); // 구현 보고 없이 통과만 받은 경우
+  const r = send(s, 'u_jisu1', 'POST', 'tasks/t6/records', { kind: 'func', outcome: 'pass', body: '확인', evidence: 'x', criteria_version: 1 }, 'b');
+  assert.doesNotMatch(r.body.task.next_action, /완료 처리한다$/);
+  const d = send(s, 'u_dev', 'PATCH', 'tasks/t6', { rev: s.tasks.t6.rev, fields: { status: 'done' } }, 'c');
+  assert.equal(d.status, 422); assert.match(d.body.error, /구현 완료 보고/);
 });

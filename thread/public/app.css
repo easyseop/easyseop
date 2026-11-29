@@ -441,3 +441,6 @@ a.ul { text-decoration: underline; text-decoration-color: var(--edge); text-unde
 
 .note.will ul { margin: 4px 0 0; padding-left: 18px; } .note.will li + li { margin-top: 2px; }
 label .hint { display: block; margin-top: 4px; font-size: 12px; color: var(--ink-3); font-weight: 400; }
+
+dd.stale .state-text { color: var(--ink-3); }
+.stale-tag { display: inline-block; margin: 0 8px 4px 0; padding: 1px 8px; border: 1px dashed var(--ink-3); border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--ink-2); }

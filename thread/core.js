@@ -361,7 +361,9 @@
   const has = (o, k) => !!o && typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
   // 요청 내용의 지문. 같은 키로 다른 내용이 왔는지 가릴 만큼이면 된다(보안용 아님).
   const crypto_free_hash = (str) => { let a = 0x811c9dc5, b = 0x01000193; for (let i = 0; i < str.length; i++) { a = Math.imul(a ^ str.charCodeAt(i), 16777619); b = Math.imul(b + str.charCodeAt(i), 2246822519) ^ (b >>> 13); } return str.length + ':' + (a >>> 0).toString(36) + (b >>> 0).toString(36); };
-  const txt = (v) => (typeof v === 'string' ? v.trim() : '');
+  // 저장하는 글에서 제어 문자를 뺀다. 한 줄 항목(제목, 다음 조치 등)은 줄바꿈도 받지 않고 한 줄로 합친다.
+  const para = (v) => (typeof v === 'string' ? v.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim() : '');
+  const txt = (v) => para(v).replace(/\s*\n\s*/g, ' ');
   const ro = (w) => { const ch = w.charCodeAt(w.length - 1) - 0xac00; if (ch < 0 || ch > 11171) return '로'; const j = ch % 28; return j === 0 || j === 8 ? '로' : '으로'; };
   const err = (status, message, extra) => ({ status, body: Object.assign({ error: message }, extra || {}) });
   const ok = (body) => ({ status: 200, body });
@@ -407,6 +409,12 @@
 
   // 만드는 업무는 네 단계를 모두 쓴다. 전달·조율 같은 업무는 다른 사람의 확인 한 단계만 쓴다.
   const eulCore = (w) => { const c = w.charCodeAt(w.length - 1); return c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 ? '을' : '를'; };
+  // 완료 처리는 업무 담당자와 프로젝트 책임자(구성원 목록의 첫 사람)만 할 수 있다.
+  const projectOwner = (state, task) => { const p = state.projects.find((x) => x.id === task.project_id); return p ? (p.owner_id || p.members[0]) : null; };
+  const mayComplete = (state, task, uid) => uid === task.assignee_id || uid === projectOwner(state, task);
+  // 만드는 업무는 현행 기준의 구현 완료 보고가 있어야 완료할 수 있다.
+  const implMissing = (st, task) => task.track !== 'check' && !st.some((x) => x.key === 'impl' && x.state === 'pass');
+  const stage_label = (defs, key) => (defs.find((d) => d.key === key) || {}).label || '검증';
   const stageDefs = (task) => (task.track === 'check' ? [Object.assign({}, STAGES[1], { label: '제3자 검수', pass: '검수 통과', fail: '반려', none: '미실시' })] : STAGES);
   const kindLabel = (task, kind) => { const d = stageDefs(task).find((x) => x.key === kind); return d ? (kind === 'impl' ? KINDS.impl : d.label) : KINDS[kind]; };
   // 이 업무를 맡아 한 사람들: 지금 담당자, 예전 담당자, 구현 완료를 보고한 사람. 이들은 제3자 검증·검수를 남길 수 없다.
@@ -437,7 +445,7 @@
       if (why) { prev = cur; cur = null; }
       const st = cur ? cur.outcome : why ? 'redo' : 'none';
       const redoText = task.track === 'check' ? '재검수 필요' : '재검증 필요';
-      const asked = s.key === 'func' && st !== 'pass' && task.handoff_kind === 'review' && task.next_owner_id && task.next_owner_id !== task.assignee_id && task.status !== 'done';
+      const asked = s.key === (task.review_stage || 'func') && st !== 'pass' && task.handoff_kind === 'review' && task.next_owner_id && task.next_owner_id !== task.assignee_id && task.status !== 'done';
       return {
         requested_to: asked ? pubUser(state, task.next_owner_id) : null,
         key: s.key, label: s.label, state: st, text: st === 'redo' ? redoText : asked && st === 'none' ? '요청됨' : s[st],
@@ -456,7 +464,7 @@
       requirement: { id: fr.req.id, title: fr.req.title },
       assignee: pubUser(state, t.assignee_id), next_owner: pubUser(state, t.next_owner_id),
       next_action: t.next_action, blocked_reason: t.blocked_reason, current_state: t.current_state,
-      handoff_from: pubUser(state, t.handoff_from), handed_at: t.handed_at, handoff_kind: t.handoff_kind || 'work', updated_at: t.updated_at,
+      handoff_from: pubUser(state, t.handoff_from), handed_at: t.handed_at, handoff_kind: t.handoff_kind || 'work', review_stage: t.handoff_kind === 'review' ? (t.review_stage || 'func') : null, updated_at: t.updated_at,
       criteria_version: t.criteria_version,
       stages: stagesOf(state, t).map((s) => ({ key: s.key, label: s.label, state: s.state, text: s.text, previous: s.previous && { version: s.previous.version, text: s.previous.text, void_reason: s.previous.void_reason } })),
       decision_open: !!(t.decision && !t.decision.chosen), track: t.track,
@@ -471,7 +479,8 @@
     return Object.assign(base, {
       goal: t.goal, done_criteria: t.done_criteria.slice(), rev: t.rev,
       state_at: t.state_at || null, records_after_state: t.state_at ? state.records.filter((r) => r.task_id === t.id && r.at > t.state_at && r.kind !== 'edit').length : 0,
-      can_complete: t.status !== 'done' && !(t.decision && !t.decision.chosen) && stagesOf(state, t).some((x) => x.key === 'func' && x.state === 'pass') && !stagesOf(state, t).some((x) => x.state === 'fail'),
+      can_complete: mayComplete(state, t, uid) && t.status !== 'done' && !(t.decision && !t.decision.chosen) && stagesOf(state, t).some((x) => x.key === 'func' && x.state === 'pass') && !stagesOf(state, t).some((x) => x.state === 'fail') && !implMissing(stagesOf(state, t), t),
+      may_complete: mayComplete(state, t, uid), project_owner: pubUser(state, projectOwner(state, t)),
       latest_impl: latestImplId(state, t),
       criteria_log: t.criteria_log.map((c) => ({ version: c.version, items: c.items.slice(), at: c.at, by: pubUser(state, c.by) })),
       rationale: t.rationale.map((r) => {
@@ -634,7 +643,7 @@
   function addRecord(state, uid, task, body, now) {
     if (!body || typeof body !== 'object') return err(422, '기록 내용이 올바르지 않습니다.');
     const kind = body.kind;
-    const text = txt(body.body);
+    const text = para(body.body);
     const evidence = txt(body.evidence);
     let outcome = body.outcome;
     const me = state.users[uid];
@@ -685,8 +694,12 @@
       if (!has(state.users, to) || !canSee(state, task, to)) return err(422, '이 업무를 열람할 수 있는 구성원에게만 인계할 수 있습니다.');
       if (!act) return err(422, '인계 후 조치를 적어 주세요.');
       if (act.length > 500) return err(422, '다음 조치는 500자까지 입력할 수 있습니다.');
-      if (purpose === 'review' && didWork(state, task, to)) return err(422, '이 업무를 맡았던 사람에게는 검수를 요청할 수 없습니다. 맡지 않은 다른 사람을 선택해 주세요.');
-      ho = { to, act, purpose };
+      // 요청하는 단계: 기본은 제3자 단계. 뒤 단계(실사용자 검증·운영 배포)가 실패했을 때는 그 단계를 다시 요청할 수 있다.
+      const rs = purpose === 'review' && body.handoff.stage != null ? body.handoff.stage : 'func';
+      if (purpose === 'review' && !defs.some((d) => d.key === rs && d.key !== 'impl')) return err(422, '요청할 단계가 올바르지 않습니다.');
+      if (purpose === 'review' && rs === 'func' && didWork(state, task, to)) return err(422, '이 업무를 맡았던 사람에게는 검수를 요청할 수 없습니다. 맡지 않은 다른 사람을 선택해 주세요.');
+      if (purpose === 'review' && rs !== 'func' && (state.users[to].kind === 'ai' || to === uid)) return err(422, '실사용자 검증과 운영 배포는 다른 사람(AI 제외)에게만 요청할 수 있습니다.');
+      ho = { to, act, purpose, stage: rs };
     }
     const voids = kind === 'impl' ? stagesOf(state, task).filter((x) => x.key !== 'impl' && ['pass', 'fail'].includes(x.state)).map((x) => x.label) : [];
     const rec = { id: nextId(state, 'c'), task_id: task.id, author_id: uid, kind: kind === 'note' && ho ? (ho.purpose === 'review' ? 'review_req' : 'handoff') : kind, outcome, body: text, evidence, proof, criteria_version: task.criteria_version, at: now };
@@ -703,25 +716,34 @@
       task.handoff_from = uid; task.handed_at = now; task.handoff_kind = 'reopen'; task.state_at = now;
     }
     let returned = false;
-    if (!ho && !reopened && kind === 'func' && task.assignee_id && task.assignee_id !== uid && task.status !== 'done' && !(task.decision && !task.decision.chosen)) {
+    // 요청받은 뒤 단계(실사용자 검증·운영 배포)의 결과를 남기면 업무 담당자에게 돌아간다.
+    if (!ho && !reopened && ['field', 'deploy'].includes(kind) && task.handoff_kind === 'review' && task.review_stage === kind && task.next_owner_id === uid
+      && task.assignee_id && task.assignee_id !== uid && task.status !== 'done' && !(task.decision && !task.decision.chosen)) {
+      returned = true;
+      task.next_owner_id = task.assignee_id; task.handoff_from = uid; task.handed_at = now; task.handoff_kind = outcome === 'pass' ? 'result' : 'fail';
+      const stz = stagesOf(state, task), fz = stz.find((x) => x.key === 'func');
+      task.next_action = outcome !== 'pass' ? `${stage.label}에서 지적된 내용을 보완하고 ${stage.label}${eulCore(stage.label)} 다시 요청한다`
+        : fz && fz.state === 'pass' && !implMissing(stz, task) && !stz.some((x) => x.state === 'fail' || x.state === 'redo') ? `${fz.label} 통과를 확인하고 업무를 완료 처리한다` : `${stage.label} 통과를 확인하고 남은 조치를 정한다`;
+    } else if (!ho && !reopened && kind === 'func' && task.assignee_id && task.assignee_id !== uid && task.status !== 'done' && !(task.decision && !task.decision.chosen)) {
       returned = true;
       task.next_owner_id = task.assignee_id; task.handoff_from = uid; task.handed_at = now; task.handoff_kind = 'result';
       task.next_action = outcome === 'pass' ? `${stage.label} 통과를 확인하고 업무를 완료 처리한다` : `${stage.label}에서 지적된 내용을 보완하고 다시 요청한다`;
     }
     if (ho && !reopened) {
       task.handoff_kind = ho.purpose;
+      if (ho.purpose === 'review' && ho.stage !== 'func') task.review_stage = ho.stage; else delete task.review_stage;
       task.next_owner_id = ho.to; task.next_action = ho.act; task.handoff_from = uid; task.handed_at = now;
       if (ho.purpose === 'work') passWork(task, ho.to);
       if (task.status === 'todo') task.status = 'doing';
     }
     // 사람이 알아야 할 변화만 변경 목록에 올린다. 단순 메모는 업무 안에만 남는다.
-    const moved = ho && !reopened ? (ho.purpose === 'work' ? `${nameOf(state, ho.to)} 님에게 인계` : `${nameOf(state, ho.to)} 님에게 ${task.track === 'check' ? '검수' : '검증'} 요청`) : returned ? `${nameOf(state, task.assignee_id)} 님에게 결과 회신` : '';
+    const moved = ho && !reopened ? (ho.purpose === 'work' ? `${nameOf(state, ho.to)} 님에게 인계` : `${nameOf(state, ho.to)} 님에게 ${ho.stage !== 'func' ? stage_label(defs, ho.stage) : task.track === 'check' ? '검수' : '검증'} 요청`) : returned ? `${nameOf(state, task.assignee_id)} 님에게 결과 회신` : '';
     const what = [stage ? `${stage.label}: ${stage[outcome]}` : '', reopened ? '완료가 풀림' : '', moved].filter(Boolean).join('. ');
     if (what) logChange(state, task, what, uid, now);
     const ag = state.agents.find((a) => a.id === uid && a.task_id === task.id);
     if (ag) { ag.last_result = text; ag.last_result_at = now; ag.last_polled_at = now; ag.connected = true; }
     return ok({
-      saved: { record_id: rec.id, summary: (kind === 'impl' ? '구현 완료 보고가 기록되었습니다.' : stage ? `${stage.label} 결과가 ‘${stage[outcome]}’${ro(stage[outcome])} 기록되었습니다.` : '기록 1건이 추가되었습니다.') + (reopened ? ' 업무가 완료에서 진행 중으로 돌아갔습니다.' : '') + (returned ? ` 다음 조치 담당자가 업무 담당자 ${nameOf(state, task.assignee_id)} 님으로 변경되었습니다.` : '') + (ho && !reopened ? (ho.purpose === 'work' ? ` 업무 담당자와 다음 조치 담당자가 모두 ${nameOf(state, ho.to)} 님으로 변경되었습니다.` : ` ${nameOf(state, ho.to)} 님에게 ${task.track === 'check' ? '검수를' : '검증을'} 요청했습니다.`) : '') },
+      saved: { record_id: rec.id, summary: (kind === 'impl' ? '구현 완료 보고가 기록되었습니다.' : stage ? `${stage.label} 결과가 ‘${stage[outcome]}’${ro(stage[outcome])} 기록되었습니다.` : '기록 1건이 추가되었습니다.') + (reopened ? ' 업무가 완료에서 진행 중으로 돌아갔습니다.' : '') + (returned ? ` 다음 조치 담당자가 업무 담당자 ${nameOf(state, task.assignee_id)} 님으로 변경되었습니다.` : '') + (ho && !reopened ? (ho.purpose === 'work' ? ` 업무 담당자와 다음 조치 담당자가 모두 ${nameOf(state, ho.to)} 님으로 변경되었습니다.` : ` ${nameOf(state, ho.to)} 님에게 ${ho.stage !== 'func' ? stage_label(defs, ho.stage) + eulCore(stage_label(defs, ho.stage)) : task.track === 'check' ? '검수를' : '검증을'} 요청했습니다.`) : '') },
       task: taskDetail(state, task, uid),
     });
   }
@@ -765,6 +787,7 @@
     }
     const criteriaChanged = JSON.stringify(next.done_criteria) !== JSON.stringify(task.done_criteria);
     if (next.status === 'done' && task.status !== 'done') {
+      if (!mayComplete(state, task, uid)) return err(422, `완료 처리는 업무 담당자와 프로젝트 책임자(${nameOf(state, projectOwner(state, task))})만 할 수 있습니다.`);
       if (task.decision && !task.decision.chosen) return err(422, '결정 대기 중인 업무는 완료로 바꿀 수 없습니다. 결정이 먼저 내려져야 합니다.');
       if (next.next_owner_id !== task.next_owner_id) return err(422, '완료로 바꾸면서 다음 조치 담당자를 함께 바꿀 수 없습니다. 따로 저장해 주세요.');
     }
@@ -773,6 +796,7 @@
       const st = stagesOf(state, task), func = st.find((s) => s.key === 'func'), bad = st.find((s) => s.state === 'fail');
       if (bad) return err(422, `현행 기준에서 ‘${bad.label}’ 결과가 ‘${bad.text}’입니다. 이 결과가 바뀌기 전에는 완료로 바꿀 수 없습니다.`);
       if (func.state !== 'pass') return err(422, `‘${func.label}’ 단계가 통과해야 완료로 바꿀 수 있습니다. 이 업무를 맡지 않은 사람이 결과를 남겨야 합니다.`);
+      if (implMissing(st, task)) return err(422, `현행 기준의 구현 완료 보고가 없습니다. 구현 완료를 보고하고 ‘${func.label}’${eulCore(func.label)} 받은 뒤 완료로 바꿀 수 있습니다.`);
     }
     const show = (k, v) => (k === 'status' ? STATUS[v] : k === 'next_owner_id' ? nameOf(state, v) : k === 'done_criteria' ? v.join(' / ') : v || '(비어 있음)');
     const changes = [];
@@ -960,22 +984,22 @@
           // 통과를 근거로 써 둔 다음 조치는, 그 통과가 더는 완료의 근거가 아니게 되면(효력 상실, 완료 조건 변경, 다른 단계 실패) 실제 할 일로 바꾼다.
           if (task.status !== 'done' && /통과를 확인하고 업무를 완료 처리한다$/.test(task.next_action)) {
             const f = stNow.find((x) => x.key === 'func'), bad = stNow.find((x) => x.state === 'fail');
-            const na = !f ? null : f.state === 'redo' ? `${f.label}${eulCore(f.label)} 다시 요청한다`
+            const na = !f ? null : f.state === 'pass' && !bad && implMissing(stNow, task) ? `구현 완료를 보고하고 ${f.label}${eulCore(f.label)} 다시 요청한다` : f.state === 'redo' ? `${f.label}${eulCore(f.label)} 다시 요청한다`
               : f.state === 'none' ? (stNow.some((x) => x.key === 'impl' && x.state === 'none') ? `바뀐 완료 조건을 반영해 구현 완료를 보고하고 ${f.label}${eulCore(f.label)} 요청한다` : `현행 기준으로 ${f.label}${eulCore(f.label)} 요청한다`)
-              : bad ? `${bad.label}에서 지적된 내용을 보완하고 다시 요청한다` : null;
+              : bad ? (bad.key === 'func' ? `${bad.label}에서 지적된 내용을 보완하고 다시 요청한다` : `${bad.label}에서 지적된 내용을 보완하고 ${bad.label}${eulCore(bad.label)} 다시 요청한다`) : null;
             if (na) {
               if (res.body.saved.changes) res.body.saved.changes.push({ field: 'next_action', label: '다음 조치', from: task.next_action, to: na });
               res.body.saved.summary = (res.body.saved.summary || '') + ` 다음 조치는 ‘${na}’로 변경되었습니다.`;
               task.next_action = na;
-              if (task.handoff_kind === 'result') { task.handoff_kind = 'void'; task.handoff_from = uid; task.handed_at = now; }
+              if (task.handoff_kind === 'result' && !(f.state === 'pass' && !bad)) { task.handoff_kind = f.state === 'redo' ? 'void' : f.state === 'none' ? 'criteria' : 'fail'; task.handoff_from = uid; task.handed_at = now; }
               touched = true;
             }
           }
           // 반대 방향: 실패를 전제로 써 둔 다음 조치는, 실패가 풀려 완료할 수 있게 되면 완료 안내로 바꾼다.
           if (task.status !== 'done' && !(task.decision && !task.decision.chosen)
-            && /(에서 지적된 내용을 보완하고 다시 요청한다|실패 원인을 확인하고 고친 뒤 다시 검증을 요청한다)$/.test(task.next_action)) {
+            && /(에서 지적된 내용을 보완하고 (.+ )?다시 요청한다|실패 원인을 확인하고 고친 뒤 다시 검증을 요청한다)$/.test(task.next_action)) {
             const f = stNow.find((x) => x.key === 'func');
-            if (f && f.state === 'pass' && !stNow.some((x) => x.state === 'fail' || x.state === 'redo')) {
+            if (f && f.state === 'pass' && !implMissing(stNow, task) && !stNow.some((x) => x.state === 'fail' || x.state === 'redo')) {
               const na = `${f.label} 통과를 확인하고 업무를 완료 처리한다`;
               if (res.body.saved.changes) res.body.saved.changes.push({ field: 'next_action', label: '다음 조치', from: task.next_action, to: na });
               res.body.saved.summary = (res.body.saved.summary || '') + ` 다음 조치는 ‘${na}’로 변경되었습니다.`;

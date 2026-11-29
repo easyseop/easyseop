@@ -46,6 +46,9 @@ verify는 thread show로 확인한 완료 조건과 구현 보고에 대해서�
 구현 보고와 검증은 커밋되지 않은 변경이 있으면 거절한다(근거가 실제 변경과 달라지기 때문). 넘기려면 --allow-dirty.`;
 
 const AGAIN = process.argv.includes('--again');
+// 저장된 글이나 세션 파일에 든 제어 문자가 터미널에서 실행되지 않게, 출력할 때 모두 뺀다(줄바꿈과 탭만 남김).
+const plain = (x) => (typeof x === 'string' ? x.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '') : x);
+for (const k of ['log', 'error']) { const o = console[k].bind(console); console[k] = (...a) => o(...a.map(plain)); }
 function fail(msg, code) { console.error(msg); process.exit(code || 1); }
 
 function parse(argv) {
@@ -130,7 +133,7 @@ function readSession(file) {
     let o; try { o = JSON.parse(line); } catch { continue; }
     if (!o || typeof o !== 'object') continue;
     s.lines++;
-    if (o.type === 'ai-title' && o.aiTitle) s.title = String(o.aiTitle);
+    if (o.type === 'ai-title' && o.aiTitle) s.title = one(o.aiTitle, 200);
     if (o.isSidechain || !o.message) continue;
     if (o.timestamp) { if (!s.first) s.first = o.timestamp; s.lastAt = o.timestamp; }
     if (o.gitBranch) s.branch = o.gitBranch;
