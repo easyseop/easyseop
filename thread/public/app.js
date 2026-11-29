@@ -462,12 +462,12 @@
       <header class="task-head"><div><h1 class="${t.title.length > 44 ? 'long' : ''}">${esc(t.title)}</h1>
         <div class="meta">${chip(t.status)}${t.failing.map((f) => `<button class="chip sg-fail as-btn" data-act="goto" data-v="sec-verify">${icon('fail')}${esc(f)}</button>`).join('')}${(t.redo || []).map((f) => `<button class="chip sg-redo as-btn" data-act="goto" data-v="sec-verify">${icon('redo')}${esc(f)}</button>`).join('')}<span class="mi"><small>업무 담당자</small>${who(t.assignee)}</span><span class="mi"><small>최종 변경</small>${when(t.updated_at)}</span>${t.restricted ? '<span class="tag lock">열람 제한</span>' : ''}</div></div>
         ${editing || confirming ? '' : '<button class="btn" data-act="edit">수정</button>'}</header>`;
-    const hero = t.status === 'done' ? `<p class="done-line">완료된 업무입니다. ${(t.redo || []).length ? `${esc(t.redo.join(', '))}${eun(t.redo[t.redo.length - 1])} 완료와 별개로 남아 있습니다.` : '남은 조치가 없습니다.'}</p>` : `
+    const hero = t.status === 'done' ? `<p class="done-line">완료된 업무입니다. ${(t.redo || []).length ? `${esc(t.redo.join(', '))} 상태는 완료와 별개로 남아 있습니다.` : '남은 조치가 없습니다.'}</p>` : `
       <section class="hero ${t.blocked_reason ? 'two' : ''}">
         <div class="next-box ${mine ? '' : 'other'}"><small>다음 조치</small><p>${esc(t.next_action)}</p>
           <div class="next-owner"><small>다음 조치 담당자</small>${who(t.next_owner)}</div>
           ${t.handoff_from && t.handoff_from.id !== S.viewer ? `<p class="by">${nm(t.handoff_from)} · ${when(t.handed_at)} ${{ review: t.track === 'check' ? '검수 요청' : '검증 요청', result: '결과 회신', work: '인계', reopen: '완료 해제', void: '재검증 필요 알림', fail: '실패 회신', criteria: '기준 변경 알림', decision: '결정 요청' }[t.handoff_kind]}</p>` : ''}
-          ${mine ? (t.can_complete ? '<div class="row start"><button class="btn dark" data-act="complete">완료 처리</button><button class="btn" data-act="rec-open" data-v="pass">결과 기록 및 인계</button></div>' : '<button class="btn dark" data-act="rec-open" data-v="pass">결과 기록 및 인계</button>') : ''}</div>
+          ${mine ? (t.can_complete && t.assignee && t.assignee.id === S.viewer ? '<div class="row start"><button class="btn dark" data-act="complete">완료 처리</button><button class="btn" data-act="rec-open" data-v="pass">결과 기록 및 인계</button></div>' : '<button class="btn dark" data-act="rec-open" data-v="pass">결과 기록 및 인계</button>') : ''}</div>
         ${t.blocked_reason ? `<div class="reason-box ${t.status === 'hold' ? 'hold' : ''}"><small>${t.status === 'hold' ? '보류 사유' : '막힘 사유'}</small><p>${esc(t.blocked_reason)}</p></div>` : ''}
       </section>`;
     const prevCriteria = t.criteria_log.filter((c) => c.version < t.criteria_version);

@@ -285,7 +285,7 @@
         status: 'doing', assignee_id: 'ai_claude', next_owner_id: 'ai_verifier',
         next_action: '실제 화면에서 정상 흐름과 영향이 큰 반례를 확인하고 결과를 남긴다',
         goal: projects[0].goal, done_criteria: [r.title],
-        current_state: '구현은 끝났다. 구현에 참여하지 않은 검증자의 확인을 기다린다.', updated_at: ago(1) });
+        current_state: '구현은 끝났다. 개발 과정의 독립 검사(기능)는 16차에서 지장 0건이었다(핵심 규칙 기준). 이 업무의 제3자 기능 검증 기록과 실제 첫 사용자 검증은 아직 없다.', updated_at: ago(1) });
     }));
     T({ id: 't100', track: 'check', project_id: 'p0', requirement_id: 'r10', title: '첫 사용자 세 유형이 PC에서 직접 써 보게 한다',
       status: 'blocked', assignee_id: 'u_me', next_owner_id: 'u_me',
