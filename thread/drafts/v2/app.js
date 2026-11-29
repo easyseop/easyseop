@@ -238,10 +238,12 @@
         <b class="now-title">${esc(x.decide ? x.t.question : x.t.title)}</b>
         ${!x.decide && alertOf(x.t) ? `<span class="now-why">${esc(alertOf(x.t))}</span>` : ''}
         ${x.decide ? '' : `<span class="now-next">${esc(x.t.next_action)}</span>`}
-        <span class="now-go">${x.decide ? `선택지 ${x.t.option_count}개 중 결정` : '열기'}</span></a>`;
-    const row = (x) => `<li><a class="q-row" href="${href(x)}" title="${esc(x.decide ? '내 결정 필요' : x.t.next_action)}">
-        ${x.decide ? '<span class="kick sm">결정</span>' : stIcon(x.t.status)}<b>${esc(x.decide ? x.t.question : x.t.title)}</b>
-        ${!x.decide && alertOf(x.t) ? `<i class="q-alert" title="${esc(alertOf(x.t))}"><span class="sr">${esc(alertOf(x.t))}</span></i>` : ''}<span class="q-proj">${esc(x.t.project.name)}</span></a></li>`;
+        <span class="now-go">${x.decide ? '결정하러 가기' : '열기'}</span></a>`;
+    // 줄 앞은 순번이다. 빈 동그라미 같은 상태 아이콘을 앞에 두면 고르는 선택지처럼 보인다.
+    const row = (x, i) => `<li><a class="q-row" href="${href(x)}" title="${esc(x.decide ? '내 결정 필요' : x.t.next_action)}">
+        <span class="q-no" aria-hidden="true">${i + 2}</span><b>${esc(x.decide ? x.t.question : x.t.title)}</b>
+        ${x.decide ? '<span class="kick sm">결정</span>' : x.t.status !== 'todo' ? chip(x.t.status) : ''}
+        ${!x.decide && x.t.status !== 'blocked' && alertOf(x.t) ? `<i class="q-alert" title="${esc(alertOf(x.t))}"><span class="sr">${esc(alertOf(x.t))}</span></i>` : ''}<span class="q-proj">${esc(x.t.project.name)}</span></a></li>`;
     const change = (c) => `<li><a href="#task-${c.task_id}"><b>${esc(c.text.startsWith(mine) ? '나에게 인계' + c.text.slice(mine.length) : c.text)}</b><span title="${esc(c.task_title)}">${esc(c.task_title)}</span></a><small>${when(c.at)}</small></li>`;
     const chg = `<details class="chg"><summary><span class="sr">${sc.at ? '미확인 변경' : '최근 변경'}</span><span aria-hidden="true">변화</span> <b>${sc.total}</b></summary>
         <div class="chg-pop">${sc.total ? `<ul class="feed">${sc.changes.map(change).join('')}</ul><button class="btn ghost sm" data-act="seen">확인 처리</button>` : '<p class="muted small">변경이 없습니다.</p>'}</div></details>`;
@@ -253,7 +255,7 @@
     return `
       <header class="now-head"><h1 class="now-h"><span class="sr">처리할 업무 ${n}건</span><span class="now-n" aria-hidden="true" data-count="${n}">${n}</span><span class="now-l" aria-hidden="true">${n ? '지금 할 일' : '지금 할 일이 없습니다'}</span></h1>${chg}</header>
       ${n ? `<section class="now" aria-label="가장 먼저 할 일">${hero(all[0])}</section>` : ''}
-      ${n > 1 ? `<section aria-label="그다음 할 일"><ul class="queue">${all.slice(1).map(row).join('')}</ul></section>` : ''}
+      ${n > 1 ? `<section aria-labelledby="h-next"><h2 id="h-next" class="q-h">이어서 할 일 <span class="num">${n - 1}</span></h2><ul class="queue">${all.slice(1).map(row).join('')}</ul></section>` : ''}
       <section aria-labelledby="h-proj"><h2 id="h-proj" class="sr">내 프로젝트</h2>
         ${h.projects.length ? `<ul class="rings">${h.projects.map(ring).join('')}</ul>` : empty('참여 중인 프로젝트가 없습니다', '구성원으로 추가되면 여기에 보입니다.')}</section>`;
   }
