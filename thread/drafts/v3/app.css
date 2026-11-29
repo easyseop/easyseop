@@ -588,3 +588,23 @@ li.sg { background: none; border: 0; color: var(--ink); }
 .proj-now:empty { display: none; }
 .proj { grid-template-columns: minmax(0, 1fr); } .proj > * { min-width: 0; }
 .seg-names { overflow: hidden; } .sn { overflow: hidden; } .sn .clip { flex: 0 1 auto; }
+
+/* 프로젝트 브리핑: 성공 조건까지 얼마나 남았나 / 마지막으로 본 뒤 무엇이 달라졌나 */
+.brief { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 14px; align-items: stretch; }
+.brief .panel { display: grid; gap: 8px; align-content: start; padding: 16px 18px; }
+.brief h2 { font-size: 13px; font-weight: 650; color: var(--ink-3); margin: 0; } .brief h2 small { font-weight: 400; margin-left: 6px; }
+.brief-big { font-size: 19px; font-weight: 600; letter-spacing: -.02em; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.brief-big b { font-weight: 800; color: var(--thread-ink); }
+.brief-of { font-size: 13px; font-weight: 500; color: var(--ink-3); }
+.brief-goal { font-size: 14px; color: var(--ink-2); } .brief-goal small, .brief-parts small { color: var(--ink-3); margin-right: 8px; font-size: 12px; font-weight: 650; }
+.brief-parts { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; font-size: 13px; }
+.bp { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; } .bp .ic { width: 14px; height: 14px; }
+.bp-doing { color: var(--thread-ink); } .bp-blocked { color: var(--blocked); } .bp-hold { color: var(--hold); } .bp-todo { color: var(--ink-2); }
+.brief-me a { display: inline-flex; gap: 6px; padding: 6px 12px; border-radius: 9px; background: var(--thread); color: #fff; font-size: 13px; } .brief-me a:hover { text-decoration: none; }
+.gap { display: grid; gap: 2px; margin-top: 2px; }
+.gap-row { width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.1fr); gap: 10px; align-items: center; padding: 7px 8px; border: 0; background: transparent; border-radius: 9px; text-align: left; cursor: pointer; font: inherit; color: inherit; }
+.gap-row:hover { background: var(--thread-soft); }
+.gap-row b { font-weight: 650; } .gap-what { color: var(--ink-2); font-size: 13px; }
+.gap-row .clip, .gap-what.clip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 1000px) { .brief { grid-template-columns: minmax(0, 1fr); } .gap-row { grid-template-columns: auto minmax(0, 1fr); } .gap-what { grid-column: 2; } }
+.brief-big { display: block; } .brief-big .brief-of { margin-left: 10px; } .brief + .panel { margin-top: 2px; }

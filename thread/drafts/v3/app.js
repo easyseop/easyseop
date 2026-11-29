@@ -293,10 +293,29 @@
           return `<li class="mcol ms-${st}"><div class="seg ms-${st}">${m.requirements.map((r) => `<button class="bd bd-${r.status}" style="--i:${bi++}" data-act="goto" data-v="req-${r.id}" title="${esc(r.title)} · ${STATUS[r.status]}" aria-label="${esc(r.title)}, ${STATUS[r.status]}">${icon(r.status)}</button>`).join('')}</div>
             <button class="mlabel" data-act="goto" data-v="mile-${m.id}"><i class="no"><span class="sr">중간 목표 </span>${i + 1}</i><b>${esc(m.title)}</b><span class="cnt">${d}/${m.requirements.length}${st === 'current' ? ' <em class="now">현재 위치</em>' : ''}</span></button></li>`;
         }).join('')}<li class="map-goal" aria-hidden="true"><i class="goal"></i></li></ol></section>`;
+    // 브리핑: 들어오자마자 두 가지를 답한다 — 성공 조건까지 얼마나 남았나, 마지막으로 본 뒤 무엇이 달라졌나.
+    // 문장은 지어 쓰지 않고 기록에서 계산한 것만 적는다.
+    const hm = S.home, sc = hm && hm.since;
+    const n = (k) => all.filter((r) => r.status === k).length, remain = p.progress.total - p.progress.done;
+    const myDec = hm ? hm.decisions.filter((t) => t.project.id === p.id).length : 0, myHand = hm ? hm.handoffs.filter((t) => t.project.id === p.id).length : 0;
+    const reqOf = new Map(); all.concat(p.later || []).forEach((r) => (r.tasks || []).forEach((t) => reqOf.set(t.id, r)));
+    const groups = []; (sc ? sc.changes.filter((c) => c.project.id === p.id) : []).forEach((c) => { const r = reqOf.get(c.task_id); if (!r) return; let g = groups.find((x) => x.r.id === r.id); if (!g) { g = { r, items: [] }; groups.push(g); } g.items.push(c); });
+    const nCh = groups.reduce((a, g) => a + g.items.length, 0);
+    const parts = [['doing', '진행 중'], ['blocked', '막힘'], ['hold', '보류'], ['todo', '시작 전']].filter(([k]) => n(k)).map(([k, w]) => `<span class="bp bp-${k}">${icon(k)}${w} ${n(k)}</span>`).join('');
+    const brief = `<section class="brief" aria-label="프로젝트 브리핑">
+        <div class="panel brief-now"><h2>성공 조건까지</h2>
+          <p class="brief-big">${remain ? `요구사항 <b>${remain}개</b> 남음` : '<b>모두 완료</b>'}<span class="brief-of">${p.progress.total}개 중 ${p.progress.done}개 완료</span></p>
+          <p class="brief-goal"><small>성공 조건</small>${esc(p.start)} <span aria-hidden="true">→</span> <b>${esc(p.finish)}</b></p>
+          ${parts ? `<p class="brief-parts"><small>남은 ${remain}개</small>${parts}</p>` : ''}
+          ${myDec + myHand ? `<p class="brief-me"><a href="#home"><b>내 차례 ${myDec + myHand}건</b>${myDec ? ` · 결정 ${myDec}건이 기다립니다` : ''}</a></p>` : ''}</div>
+        <div class="panel brief-since"><h2>${sc && sc.at ? `마지막 확인 이후 <small>${esc(abs(sc.at))}부터</small>` : '최근 변화'}</h2>
+          ${groups.length ? `<p class="brief-big">요구사항 <b>${groups.length}개</b>가 달라짐<span class="brief-of">기록 ${nCh}건</span></p>
+            <ul class="gap">${groups.map((g) => `<li><button class="gap-row" data-act="goto" data-v="req-${g.r.id}">${chip(g.r.status)}<b class="clip">${esc(g.r.title)}</b><span class="gap-what clip">${esc(g.items[0].text)}${g.items.length > 1 ? ` <small>외 ${g.items.length - 1}건</small>` : ''}</span></button></li>`).join('')}</ul>`
+            : '<p class="brief-big">달라진 것이 없습니다</p>'}</div></section>`;
     return `
       <header class="page-head row"><div><h1>${esc(p.name)}${p.id === 'p0' ? ' <span class="tag">실제 개발 현황</span>' : ''}</h1>
-        <p class="goal-line"><span>목표</span>${esc(p.goal)}</p></div>
-        <p class="count big"><b>${p.progress.done}</b>/${p.progress.total}<span>요구사항 완료</span></p></header>
+        <p class="goal-line"><span>목표</span>${esc(p.goal)}</p></div></header>
+      ${brief}
       ${map}
       <div class="filters" role="group" aria-label="상태로 걸러 보기">
         <button class="fbtn ${f === 'all' ? 'on' : ''}" aria-pressed="${f === 'all'}" data-act="filter" data-v="all">전체 ${all.length}</button>
