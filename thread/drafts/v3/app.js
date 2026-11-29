@@ -212,7 +212,7 @@
     const by = t.handoff_from ? `${t.handoff_from.name}(${t.handoff_from.team}) ${HAND(t)} · ${abs(t.handed_at)}` : `최종 변경 ${abs(t.updated_at)}`;
     return `<li><a class="hand" href="#task-${t.id}">
       <span class="hand-st">${chip(t.status)}</span>
-      <span class="hand-body"><b class="hand-title">${esc(t.title)}</b>${reasonLine(t)}
+      <span class="hand-body"><b class="hand-title" title="업무: ${esc(t.title)}">${esc(t.requirement && t.requirement.title ? t.requirement.title : t.title)}</b>${reasonLine(t)}
         ${t.failing.length || (t.redo || []).length ? `<span class="flag-line">${flags(t)}</span>` : ''}${nextLine(t)}</span>
       <span class="hand-meta" title="${esc(by)}"><span class="crumb">${esc(t.project.name)}</span>${when(t.handoff_from ? t.handed_at : t.updated_at)}</span></a></li>`;
   }
@@ -220,7 +220,7 @@
   function decideItem(t) {
     return `<li><a class="decide" href="#task-${t.id}-decide" title="${esc(`${t.requested_by.name}(${t.requested_by.team}) 요청 · ${abs(t.requested_at)}`)}">
       <span class="dec-ic">${icon('fork')}</span>
-      <span class="dec-body"><b>${esc(t.question)}</b><span class="dec-meta"><span class="crumb">${esc(t.project.name)}</span><span>선택지 ${t.option_count}개</span>${when(t.requested_at)}</span></span>
+      <span class="dec-body"><b>${esc(t.question)}</b><span class="dec-meta"><span class="crumb">${esc(t.project.name)}</span>${t.requirement && t.requirement.title ? `<span class="clip">${esc(t.requirement.title)}</span>` : ''}<span>선택지 ${t.option_count}개</span>${when(t.requested_at)}</span></span>
       <span class="go">결정</span></a></li>`;
   }
   function viewHome(h) {
