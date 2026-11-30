@@ -780,3 +780,19 @@ li.sg { background: none; border: 0; color: var(--ink); }
 .now-line .here { flex: none; white-space: nowrap; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 5px; background: var(--thread-soft); color: var(--thread); margin-top: 1px; }
 .now-name { min-width: 0; font-size: 13px; font-weight: 600; color: var(--ink); line-height: 1.4; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .now-name > i { font-style: normal; font-weight: 700; color: var(--thread); margin-right: 6px; font-variant-numeric: tabular-nums; }
+
+/* 업무 상세 맨 위: 이 업무가 어느 프로젝트 · 몇 단계 · 어느 요구사항의 것인지 한 줄로. */
+.crumbs.where { font-size: 13px; gap: 0; row-gap: 6px; margin: 10px 0 12px; padding: 8px 12px; border-radius: 12px; background: rgb(255 255 255 / .6); border: 1px solid var(--hair); width: fit-content; max-width: 100%; }
+.crumbs.where a { min-width: 0; overflow-wrap: anywhere; }
+.wh-stage > i { font-style: normal; font-weight: 700; font-variant-numeric: tabular-nums; display: inline-block; min-width: 18px; text-align: center; margin-right: 6px; padding: 0 4px; border-radius: 5px; background: var(--ink-2); color: #fff; text-decoration: none; }
+.wh-stage.cur > i { background: var(--thread); }
+.wh-stage .here { margin-left: 6px; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 5px; background: var(--thread-soft); color: var(--thread); white-space: nowrap; display: inline-block; }
+.crumbs.where .req-link { color: var(--ink); font-weight: 650; }
+.dec-stage { font-weight: 700; color: var(--thread); white-space: nowrap; }
+.dec-meta .clip small { color: var(--ink-3); }
+/* 프로젝트 화면에 요구사항을 지정해 들어왔을 때 그 줄을 잠깐 짚어 준다. */
+.req.arrived { box-shadow: inset 3px 0 0 var(--thread); background: var(--thread-soft); border-radius: 12px; }
+/* 좁은 화면: 보는 사람 상자가 세로로 찌그러지지 않게 한다. */
+.viewer { flex: none; } .viewer summary { white-space: nowrap; }
+@media (max-width: 620px) { .top { flex-wrap: wrap; } #search-form { flex: 1 1 100%; max-width: none; order: 2; } .viewer { margin-left: auto; } .viewer .menu { max-width: calc(100vw - 32px); } }
+@media (max-width: 620px) { #search-form { min-width: 0; } #search-form input { min-width: 0; flex: 1 1 0; } #search-form .btn { flex: none; } }

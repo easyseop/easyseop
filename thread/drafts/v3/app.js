@@ -222,10 +222,17 @@
       <span class="hand-meta" title="${esc(by)}"><span class="crumb">${esc(t.project.name)}</span>${from ? `<span class="hand-from">${from}</span>` : ''}${when(t.handoff_from ? t.handed_at : t.updated_at)}</span></a></li>`;
   }
   // 판단 대기 한 건: 질문이 제목이다. 인계받은 업무와 모양이 다르다(갈림 표시, 결정 단추).
+  // 이 업무가 프로젝트의 몇 번째 중간 목표(단계)에 속하는지. 홈 자료의 진척에서 찾는다.
+  function stageOf(t) {
+    if (!t.milestone) return null;
+    const p = ((S.home && S.home.projects) || []).find((x) => x.id === t.project.id);
+    const ms = p ? p.progress.milestones : [], i = ms.findIndex((m) => m.id === t.milestone.id);
+    return i < 0 ? { n: 0, title: t.milestone.title, current: false } : { n: i + 1, title: t.milestone.title, current: ms[i].state === 'current' };
+  }
   function decideItem(t) {
     return `<li><a class="decide" href="#task-${t.id}-decide" title="${esc(`${t.requested_by.name}(${t.requested_by.team}) 요청 · ${abs(t.requested_at)}`)}">
       <span class="dec-ic">${icon('fork')}</span>
-      <span class="dec-body"><b>${esc(t.question)}</b><span class="dec-meta"><span class="crumb">${esc(t.project.name)}</span>${t.requirement && t.requirement.title ? `<span class="clip">${esc(t.requirement.title)}</span>` : ''}${when(t.requested_at)}</span></span>
+      <span class="dec-body"><b>${esc(t.question)}</b><span class="dec-meta"><span class="crumb">${esc(t.project.name)}</span>${(() => { const st = stageOf(t); return st && st.n ? `<span class="dec-stage">${st.n}단계</span>` : ''; })()}${t.requirement && t.requirement.title ? `<span class="clip"><small>요구사항</small> ${esc(t.requirement.title)}</span>` : ''}${when(t.requested_at)}</span></span>
       <span class="go">결정</span></a></li>`;
   }
   function viewHome(h) {
@@ -514,7 +521,7 @@
     // 위치: 프로젝트 → 요구사항. 사람이 읽는 단위가 요구사항이므로 중간 목표는 뺐다(요구사항 줄을 누르면 프로젝트 화면의 그 자리로 간다).
     const sameReq = t.requirement.title.replace(/\s/g, '') === t.title.replace(/\s/g, '');
     const head = `
-      <nav class="crumbs" aria-label="위치"><a href="#project-${t.project.id}${sameReq ? '-' + t.requirement.id : ''}">${esc(t.project.name)}</a>${sameReq ? '' : `<a href="#project-${t.project.id}-${t.requirement.id}" class="req-link"><small>${t.milestone ? '요구사항' : '후순위 요구사항'}</small>${esc(t.requirement.title)}</a>`}</nav>
+      <nav class="crumbs where" aria-label="위치"><a href="#project-${t.project.id}">${esc(t.project.name)}</a>${(() => { const st = stageOf(t); return st ? `<a href="#project-${t.project.id}-${t.requirement.id}" class="wh-stage${st.current ? ' cur' : ''}">${st.n ? `<i>${st.n}</i>` : ''}${esc(st.title)}${st.current ? '<b class="here">현재 위치</b>' : ''}</a>` : ''; })()}<a href="#project-${t.project.id}-${t.requirement.id}" class="req-link"><small>${t.milestone ? '요구사항' : '후순위 요구사항'}</small>${esc(t.requirement.title)}</a></nav>
       <header class="task-head"><h1 class="${t.title.length > 44 ? 'long' : ''}">${esc(t.title)}${t.restricted ? ` <span class="tag lock">${icon('lock')}열람 제한</span>` : ''}</h1>
         ${editing || confirming ? '' : '<button class="btn" data-act="edit">수정</button>'}</header>`;
     // 이상이 있는 것: 막힘·보류 사유, 실패한 검증, 재검증 필요(효력 없음). 한 자리에 모으고 숨기지 않는다.
@@ -694,7 +701,7 @@
   function focusPart(route) {
     const id = route.view === 'task' ? ({ verify: 'sec-verify' }[route.part]) : route.view === 'project' && route.focus ? 'req-' + route.focus : null;
     const el = id && document.getElementById(id);
-    if (el) el.scrollIntoView({ block: 'start' }); else window.scrollTo(0, 0);
+    if (el) { el.scrollIntoView({ block: route.view === 'project' ? 'center' : 'start' }); if (route.view === 'project') el.classList.add('arrived'); } else window.scrollTo(0, 0);
   }
   const DEPTH = { home: 0, project: 1, search: 1, agents: 1, task: 2 };
   let lastDepth = null;
