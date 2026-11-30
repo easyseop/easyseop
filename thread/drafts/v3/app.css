@@ -215,6 +215,17 @@ main { padding: 12px 28px 80px; max-width: 1240px; outline: none; }
 .feed a:hover { text-decoration: none; }
 .feed a b { font-weight: 600; font-size: 14px; } .feed a span { font-size: 13px; color: var(--ink-2); }
 .feed small { font-weight: 500; white-space: nowrap; }
+/* 변경 목록: 요구사항 한 줄, 펼치면 그 요구사항의 변경들 */
+.chgs { display: grid; gap: 2px; }
+.pop .chg > summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 12px; align-items: baseline; min-height: 0; padding: 9px 10px; border: 0; border-radius: 10px; background: transparent; font-weight: 500; white-space: normal; }
+.pop .chg > summary:hover, .pop .chg[open] > summary { background: rgb(23 24 43 / .05); }
+.chg > summary b { font-weight: 600; font-size: 14px; }
+.chg > summary .clip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chg > summary time { font-size: 12.5px; font-weight: 500; color: var(--ink-2); white-space: nowrap; }
+.chg-sub { grid-column: 1 / -1; font-size: 13px; color: var(--ink-2); }
+.chg-sub em { font-style: normal; font-weight: 650; color: var(--thread-ink); }
+.chg-proj::after { content: "·"; margin: 0 6px; }
+.chg .feed { margin: 2px 0 8px 10px; padding-left: 6px; border-left: 2px solid var(--hair); }
 .pop-act { display: flex; justify-content: flex-end; padding: 8px 6px 4px; border-top: 1px solid var(--hair); margin-top: 4px; }
 
 /* 프로젝트: 진척 지도 */
@@ -379,6 +390,8 @@ li.sg { background: none; border: 0; color: var(--ink); }
 .fold summary .stale-tag { margin-left: 6px; }
 .ev-tag { display: inline-block; font-size: 12px; font-weight: 650; border-radius: 5px; padding: 1px 6px; margin-right: 6px; }
 .ev-tag.checkable { background: var(--ink); color: #fff; }
+.ev-tag.off { background: var(--hold-bg); color: var(--hold); }
+.ev-tag.off code { font-size: inherit; }
 .ev-tag.stated { background: rgb(23 24 43 / .08); color: var(--ink-2); }
 
 .task-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
@@ -790,6 +803,7 @@ li.sg { background: none; border: 0; color: var(--ink); }
 .crumbs.where .req-link { color: var(--ink); font-weight: 650; }
 .dec-stage { font-weight: 700; color: var(--thread); white-space: nowrap; }
 .dec-meta .clip small { color: var(--ink-3); }
+.dec-body { grid-template-columns: minmax(0, 1fr); } .dec-meta .clip { max-width: 100%; } /* 긴 요구사항 제목이 좁은 폭에서 줄 밖으로 밀려나지 않게 */
 /* 프로젝트 화면에 요구사항을 지정해 들어왔을 때 그 줄을 잠깐 짚어 준다. */
 .req.arrived { box-shadow: inset 3px 0 0 var(--thread); background: var(--thread-soft); border-radius: 12px; }
 /* 좁은 화면: 보는 사람 상자가 세로로 찌그러지지 않게 한다. */
@@ -815,6 +829,7 @@ li.sg { background: none; border: 0; color: var(--ink); }
   .map-panel .map .mcol { flex: 0 0 auto; }
   .map-ends { flex-wrap: wrap; }
   main { padding-left: 16px; padding-right: 16px; }
+  .page-head.row { flex-wrap: wrap; } .page-head .since { margin-left: auto; }
 }
 
 /* 독립 검토(기능·디자인) 뒤 손질 */

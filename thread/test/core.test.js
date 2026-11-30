@@ -168,7 +168,7 @@ test('통과로 남기려면 시험이 모두 통과해야 하고, 근거 수준
   const s = mk();
   const bad = send(s, 'ai_codex', 'POST', 'tasks/t3/records', { kind: 'func', outcome: 'pass', body: 'x', criteria_version: 2, proof: { test_passed: 6, test_total: 7 } }, 'a');
   assert.equal(bad.status, 422);
-  const okr = send(s, 'ai_codex', 'POST', 'tasks/t3/records', { kind: 'func', outcome: 'pass', body: 'x', criteria_version: 2, proof: { commit: 'ABC1234', test_passed: 7, test_total: 7 } }, 'b');
+  const okr = send(s, 'ai_codex', 'POST', 'tasks/t3/records', { kind: 'func', outcome: 'pass', body: 'x', evidence: '변경 화면 7개 경로 확인', criteria_version: 2, proof: { commit: 'ABC1234', test_passed: 7, test_total: 7 } }, 'b');
   assert.equal(okr.body.task.stages[1].current.evidence_level, 'checkable');
   assert.equal(get(s, 'u_me', 'tasks/t4').body.task.records.find((r) => r.id === 'c7').evidence_level, 'stated');
 });
@@ -326,7 +326,11 @@ test('검증한 사람이 나중에 그 업무를 맡거나 구현을 보고하�
   const s = mk();
   const pass = { kind: 'func', outcome: 'pass', body: '확인', evidence: 'x', criteria_version: 1 };
   assert.equal(send(s, 'u_dev', 'POST', 'tasks/t010/records', pass, 'a').status, 200);
-  send(s, 'u_dev', 'POST', 'tasks/t010/records', { kind: 'impl', body: '고침', criteria_version: 1 }, 'b');
+  // 업무 담당자가 아닌 사람은 구현 완료를 보고할 수 없다. 담당자가 다시 보고하면 앞선 통과는 효력을 잃는다.
+  const no = send(s, 'u_dev', 'POST', 'tasks/t010/records', { kind: 'impl', body: '고침', criteria_version: 1 }, 'b');
+  assert.equal(no.status, 422);
+  assert.match(no.body.error, /업무 담당자\(.+\)만/);
+  assert.equal(send(s, s.tasks.t010.assignee_id, 'POST', 'tasks/t010/records', { kind: 'impl', body: '고침', criteria_version: 1 }, 'b2').status, 200);
   assert.equal(get(s, 'u_me', 'tasks/t010').body.task.stages[1].state, 'redo');
   assert.equal(send(s, 'u_me', 'PATCH', 'tasks/t010', { rev: s.tasks.t010.rev, fields: { status: 'done' } }, 'c').status, 422);
   // 다른 업무: 통과시킨 사람이 담당자가 되는 경우
@@ -688,4 +692,117 @@ test('완료 조건을 바꾸면 저장 전 안내(다시 쓰일 다음 조치)�
   assert.ok(!ch.some((c) => c.field === 'criteria_impl')); // 검수 업무에는 구현 단계가 없다
   assert.equal(r.body.saved.summary.startsWith('1개 항목이 반영되었습니다.'), true);
   assert.equal(r.body.task.next_action, t.next_if_criteria_change);
+});
+
+// ── 명령 도구를 실제로 쓴 구현 AI와 독립 검증 AI가 찾은 것
+test('구현 완료 보고는 업무 담당자만 남기고, 화면도 같은 값을 쓴다', () => {
+  const s = mk();
+  const who = s.tasks.t6.assignee_id, other = who === 'u_jisu1' ? 'u_me' : 'u_jisu1';
+  assert.equal(get(s, who, 'tasks/t6').body.task.may_report_impl, true);
+  assert.equal(get(s, other, 'tasks/t6').body.task.may_report_impl, false);
+  const r = send(s, other, 'POST', 'tasks/t6/records', { kind: 'impl', body: '구현', criteria_version: 1 }, 'a');
+  assert.equal(r.status, 422);
+  assert.match(r.body.error, /업무 담당자/);
+  assert.equal(s.records.filter((x) => x.task_id === 't6' && x.kind === 'impl').length, 0);
+});
+
+test('도구가 실행한 시험은 명령과 종료 코드로 남고, 건수는 0으로 끝난 명령의 것만 받는다', () => {
+  const s = mk(), who = s.tasks.t6.assignee_id;
+  const impl = (proof, key) => send(s, who, 'POST', 'tasks/t6/records', { kind: 'impl', body: '구현', criteria_version: 1, proof }, key);
+  assert.equal(impl({ commit: 'abc1234', test_exit: 0 }, 'a').status, 422); // 명령 없이 종료 코드만
+  assert.equal(impl({ commit: 'abc1234', test_cmd: 'npm test', test_exit: 1 }, 'b').status, 422); // 0으로 끝나지 않았는데 구현 완료
+  assert.equal(impl({ commit: 'abc1234', test_cmd: 'npm test', test_exit: '0' }, 'c').status, 422);
+  const r = impl({ commit: 'abc1234', test_cmd: "echo '# pass 999'", test_exit: 0 }, 'd');
+  assert.equal(r.status, 200);
+  const pr = r.body.task.stages[0].current.proof;
+  assert.equal(pr.test_total, undefined); // 읽어 낸 건수가 없으면 건수를 지어내지 않는다
+  assert.equal(pr.basis, "명령 ‘echo '# pass 999'’ 종료 코드 0");
+  const v = (proof, outcome, key) => send(s, 'u_jisu1', 'POST', 'tasks/t6/records', { kind: 'func', outcome, body: '확인', evidence: '화면 확인', criteria_version: 1, proof }, key);
+  assert.equal(v({ commit: 'abc1234', test_cmd: 'npm test', test_exit: 1, test_passed: 3, test_total: 5 }, 'fail', 'e').status, 422);
+  const f = v({ commit: 'abc1234', test_cmd: 'npm test', test_exit: 1 }, 'fail', 'f');
+  assert.equal(f.status, 200);
+  assert.equal(f.body.task.records.find((x) => x.id === f.body.saved.record_id).proof.test_exit, 1);
+});
+
+test('검증자가 본 코드 변경 번호가 구현 보고와 다르면 받되, 결과와 기록에 다르다고 보인다', () => {
+  const s = mk(), who = s.tasks.t6.assignee_id;
+  send(s, who, 'POST', 'tasks/t6/records', { kind: 'impl', body: '구현', criteria_version: 1, proof: { commit: 'aaaaaaa1111' } }, 'a');
+  const same = send(s, 'u_jisu1', 'POST', 'tasks/t6/records', { kind: 'func', outcome: 'fail', body: '확인', evidence: 'x', criteria_version: 1, proof: { commit: 'aaaaaaa' } }, 'b');
+  assert.equal(same.body.saved.commit_mismatch, undefined);
+  assert.equal(same.body.task.stages[1].current.against.mismatch, false); // 길이만 다른 같은 번호
+  const r = send(s, 'u_jisu1', 'POST', 'tasks/t6/records', { kind: 'func', outcome: 'pass', body: '확인', evidence: 'x', criteria_version: 1, proof: { commit: 'bbbbbbb' } }, 'c');
+  assert.equal(r.status, 200);
+  assert.match(r.body.saved.summary, /코드 변경 번호\(bbbbbbb\)가 구현 보고의 코드 변경 번호\(aaaaaaa111\)와 다릅니다/);
+  assert.deepEqual(r.body.saved.commit_mismatch, { impl_commit: 'aaaaaaa1111', commit: 'bbbbbbb' });
+  const t = get(s, 'u_me', 'tasks/t6').body.task;
+  assert.equal(t.stages[1].current.against.mismatch, true);
+  assert.equal(t.records.find((x) => x.id === r.body.saved.record_id).against.impl_commit, 'aaaaaaa1111');
+  assert.equal(t.records.find((x) => x.kind === 'impl').against, null);
+});
+
+test('검증 결과에는 글로 적은 근거가 있어야 한다(코드 변경 번호나 시험 건수만으로는 받지 않는다)', () => {
+  const s = mk();
+  const r = send(s, 'ai_codex', 'POST', 'tasks/t3/records', { kind: 'func', outcome: 'pass', body: 'x', criteria_version: 2, proof: { commit: 'abc1234', test_passed: 7, test_total: 7 } }, 'a');
+  assert.equal(r.status, 422);
+  assert.match(r.body.error, /근거/);
+});
+
+test('결정 요청에서 선택지 밖의 추천과 AI 결정권자는 이유를 밝혀 거절한다', () => {
+  const s = mk();
+  const id = send(s, 'ai_claude', 'POST', 'tasks', { requirement_id: 'r33', title: '추천 확인', goal: 'g', done_criteria: ['c'], next_action: 'n' }, 'a').body.saved.task_id;
+  const opt = (l) => ({ label: l, effect: '영향', next_action: '조치', next_owner_id: 'ai_claude' });
+  const req = { rev: s.tasks[id].rev, question: '어느 쪽으로 할까요?', reason: '사유', owner_id: 'u_me', options: [opt('가'), opt('나')], recommended: null };
+  for (const bad of [2, -1, 1.5, '1']) {
+    const r = send(s, 'ai_claude', 'POST', `tasks/${id}/decision-request`, Object.assign({}, req, { recommended: bad }), 'r' + bad);
+    assert.equal(r.status, 422);
+    assert.match(r.body.error, /1~2번/);
+  }
+  const ai = send(s, 'ai_claude', 'POST', `tasks/${id}/decision-request`, Object.assign({}, req, { owner_id: 'ai_verifier' }), 'ai');
+  assert.match(ai.body.error, /AI여서 결정권자로 지정할 수 없습니다/);
+  assert.equal(s.tasks[id].decision, null);
+  assert.equal(send(s, 'ai_claude', 'POST', `tasks/${id}/decision-request`, Object.assign({}, req, { recommended: 1 }), 'ok').body.task.decision.recommended, 'b');
+});
+
+test('맡았던 사람에게 검증을 요청하면 누구 때문인지 밝혀 거절한다', () => {
+  const s = mk(), who = s.tasks.t6.assignee_id;
+  const r = send(s, 'u_me', 'POST', 'tasks/t6/records', { kind: 'note', body: '요청', rev: s.tasks.t6.rev, handoff: { next_owner_id: who, next_action: '검증한다', purpose: 'review' } }, 'a');
+  assert.equal(r.status, 422);
+  assert.ok(r.body.error.includes(`${s.users[who].name}(${s.users[who].team}) 님은 이 업무를 맡았던 사람이어서`));
+});
+
+test('업무를 등록할 수 있는 요구사항인지 저장 없이 미리 확인할 수 있다', () => {
+  const s = mk(), before = JSON.stringify(s);
+  assert.equal(get(s, 'ai_claude', 'requirements/r33').body.requirement.id, 'r33');
+  assert.equal(get(s, 'ai_claude', 'requirements/nope').status, 404);
+  assert.equal(get(s, 'u_new', 'requirements/r33').status, get(s, 'u_new', 'requirements/nope').status); // 구성원이 아니면 없는 것과 같다
+  const later = s.projects.find((p) => p.later.length && p.members.includes('u_me')).later[0].id;
+  assert.equal(get(s, 'u_me', 'requirements/' + later).status, 422);
+  assert.equal(send(s, 'u_me', 'POST', 'tasks', { requirement_id: later, title: 't', goal: 'g', done_criteria: ['c'], next_action: 'n' }, 'k').body.error, get(s, 'u_me', 'requirements/' + later).body.error);
+  assert.equal(JSON.stringify(Object.assign(JSON.parse(JSON.stringify(s)), { idem: {} })), JSON.stringify(Object.assign(JSON.parse(before), { idem: {} })));
+});
+
+test('변경 목록은 요구사항별로 묶이고, 볼 수 없는 업무의 변경은 묶음에도 흔적이 없다', () => {
+  const s = mk();
+  const h = get(s, 'u_me', 'home').body.since;
+  assert.equal(h.req_total, h.requirements.length);
+  assert.equal(h.requirements.reduce((n, g) => n + g.count, 0), h.total);
+  assert.ok(h.requirements.every((g) => g.count === g.changes.length && g.headline));
+  assert.equal(new Set(h.requirements.map((g) => g.requirement.id)).size, h.req_total);
+  // 나에게 온 것이 그 요구사항의 대표 변경이 된다
+  assert.equal(h.requirements.find((g) => g.requirement.id === s.tasks.t4.requirement_id).headline, '나에게 인계');
+  // t11은 한서윤이 볼 수 없는 업무다: 그 변경만 있는 요구사항은 묶음에 없고, 다른 묶음에도 섞이지 않는다
+  assert.ok(!JSON.stringify(h).includes(s.tasks.t11.title));
+  assert.ok(h.requirements.every((g) => g.changes.every((c) => c.task_id !== 't11')));
+  const mine = get(s, 'u_jisu2', 'home').body.since;
+  assert.ok(mine.requirements.some((g) => g.changes.some((c) => c.task_id === 't11')));
+  // 가장 눈여겨볼 변경: 실패가 통과·등록보다 앞선다
+  const s2 = mk(), who = s2.tasks.t6.assignee_id;
+  send(s2, who, 'POST', 'tasks/t6/records', { kind: 'impl', body: '구현', criteria_version: 1 }, 'a');
+  send(s2, 'u_jisu1', 'POST', 'tasks/t6/records', { kind: 'func', outcome: 'fail', body: '안 됨', evidence: 'x', criteria_version: 1 }, 'b');
+  send(s2, who, 'POST', 'tasks/t6/records', { kind: 'note', body: '메모' }, 'c');
+  const viewer = ['u_me', 'u_new', 'u_jisu2'].find((u) => u !== who && get(s2, u, 'tasks/t6').status === 200);
+  const g = get(s2, viewer, 'home').body.since.requirements.find((x) => x.requirement.id === s2.tasks.t6.requirement_id);
+  assert.equal(g.headline, '제3자 기능 검증 실패');
+  // 확인 처리하면 묶음도 비워진다
+  assert.equal(send(s, 'u_me', 'POST', 'home/seen', { until: h.until }, 'k').body.since.req_total, 0);
 });
