@@ -311,7 +311,7 @@
     const same = n > 0 && r.tasks.every((t) => t.status === r.status); // 요구사항과 상태가 같으면 업무 줄에서는 되풀이하지 않는다
     const tasks = r.tasks.map((t) => `
       <li class="trow ${t.status === 'done' ? 'is-done' : ''}"><div class="t-what">${same ? '<i class="st-gap" aria-hidden="true"></i>' : stMark(t.status)}<span class="t-ttl"><a href="#task-${t.id}">${single ? `<span class="sr">${esc(t.title)} </span>업무 열기` : esc(t.title)}</a>${n > 1 ? flags(t) : ''}</span></div>${t.status === 'done' ? '' : `<div class="t-next">${nextLine(t, true)}</div>${reasons.length > 1 && t.blocked_reason ? `<p class="t-reason">${reasonLine(t)}</p>` : ''}`}</li>`).join('');
-    return `<li class="req ${r.status === 'done' ? 'is-done' : ''} ${focus === r.id ? 'focus' : ''} ${needsEye(r) ? '' : 'calm'} ${open ? 'open' : ''}" id="req-${r.id}" data-status="${r.status}">
+    return `<li class="req ${r.status === 'done' ? 'is-done' : ''} ${focus === r.id ? 'focus' : ''} ${needsEye(r) ? '' : 'calm'} ${n > 1 ? 'multi' : ''} ${open ? 'open' : ''}" id="req-${r.id}" data-status="${r.status}">
       <div class="req-line">${later ? `<span class="st st-none" title="후순위">${icon('none')}<span class="sr">후순위</span></span>` : stMark(r.status)}
         <div class="req-ttl"><h4>${n ? `<button class="req-tog" data-act="req" data-v="${r.id}" aria-expanded="${open}" aria-controls="reqm-${r.id}">${esc(r.title)}<span class="sr">, 업무 ${n}건</span></button>` : esc(r.title)}</h4>${fl}</div>
         ${stageDots(r)}<span class="req-who">${whoCell}</span>
@@ -319,7 +319,7 @@
       ${reasons.map((t) => `<p class="t-reason">${reasonLine(t)}</p>`).join('')}
       ${r.note ? `<p class="req-note">${esc(r.note)}</p>` : ''}
       ${r.hidden_tasks ? `<p class="req-note lock">${icon('lock')}열람 제한 업무 ${r.hidden_tasks}건</p>` : ''}
-      ${n ? `<ul class="tasks" id="reqm-${r.id}" ${open ? '' : 'hidden'}>${tasks}</ul>` : `${!r.hidden_tasks && !r.note ? '<span class="sr">연결된 업무 없음</span>' : ''}`}</li>`;
+      ${n ? `<ul class="tasks" id="reqm-${r.id}" ${open ? '' : 'hidden'}><li class="tasks-h" aria-hidden="true">이 요구사항의 업무 ${n}건</li>${tasks}</ul>` : `${!r.hidden_tasks && !r.note ? '<span class="sr">연결된 업무 없음</span>' : ''}`}</li>`;
   }
   function viewProject(p, focus) {
     const all = p.milestones.flatMap((m) => m.requirements);

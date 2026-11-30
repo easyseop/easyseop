@@ -112,7 +112,7 @@
       status: 'done', assignee_id: 'ai_claude', goal: '알림톡을 못 받는 고객도 알림을 받게 한다',
       done_criteria: ['알림톡 실패 후 1분 안에 문자가 발송된다', '같은 알림이 두 번 가지 않는다'],
       current_state: '운영에 배포되어 사용 중.', updated_at: ago(150) });
-    T({ id: 't3', project_id: 'p1', requirement_id: 'r3', title: '알림 링크로 로그인 없이 예약을 변경하게 한다',
+    T({ id: 't3', project_id: 'p1', requirement_id: 'r3', title: '예약 변경 링크를 만들고 한 번만·24시간만 쓰이게 한다',
       status: 'doing', assignee_id: 'ai_claude', next_owner_id: 'ai_claude',
       next_action: '만료 시각을 서버에서 다시 검사하도록 고치고 Codex에게 재검증을 요청한다',
       goal: '고객이 매장에 전화하지 않고도 예약을 바꿀 수 있게 한다',

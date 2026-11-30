@@ -862,3 +862,11 @@ li.sg { background: none; border: 0; color: var(--ink); }
 .since-me { margin-left: 8px; font-size: 12px; font-weight: 700; padding: 1px 7px; border-radius: 6px; background: var(--thread); color: #fff; }
 .pop.since .pop-body { max-height: min(72vh, 640px); overflow: auto; }
 .gap-what.lv-me { color: var(--thread); font-weight: 650; } .gap-what.lv-issue { color: var(--blocked); font-weight: 650; }
+
+/* 요구사항을 펼쳤을 때: 위는 요구사항, 아래는 그 요구사항을 위해 하는 업무. 들여쓰기·이름표·글자 크기로 층을 가른다. */
+.req .tasks { margin-left: 34px; padding-left: 14px; border-left: 2px solid var(--thread-soft); background: none; border-radius: 0; }
+.tasks-h { list-style: none; font-size: 12px; font-weight: 700; color: var(--ink-3); padding: 2px 0 4px; border: 0; }
+.req .tasks .trow .t-ttl a { font-size: 14px; font-weight: 500; color: var(--ink-2); }
+.req .tasks .trow .t-ttl a:hover { color: var(--ink); }
+.req.multi.open .req-ttl > .chip { display: none; } /* 펼치면 어느 업무의 실패인지가 아래에 나오므로 위에서는 되풀이하지 않는다 */
+@media (max-width: 620px) { .req .tasks { margin-left: 8px; } }
