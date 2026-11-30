@@ -89,7 +89,7 @@ span.st { display: inline-grid; background: none; border: 0; flex: none; }
 .who b { font-weight: 600; } .who small { font-weight: 500; }
 .who.none { color: var(--ink-3); }
 .av { width: 22px; height: 22px; border-radius: 7px; background: var(--ink); color: #fff; font: 700 11px/22px var(--font); text-align: center; font-style: normal; flex: none; }
-.av.ai { background: #fff; color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--ink); font-size: 10px; }
+.av.ai { background: #fff; color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--ink); font-size: 11px; }
 .me { font-style: normal; font-size: 11px; font-weight: 700; background: var(--thread); color: #fff; border-radius: 5px; padding: 1px 5px; line-height: 1.4; }
 
 /* 틀: 왼쪽 메뉴, 위 검색 */
@@ -767,7 +767,7 @@ li.sg { background: none; border: 0; color: var(--ink); }
 .map-panel > .brief-big { flex-wrap: wrap; align-items: baseline; }
 .map-panel > .brief-big > .eta { width: max-content; max-width: 100%; align-self: baseline; }
 .map-panel > .brief-big > .brief-me { align-self: center; }
-@media (max-width: 860px) { .rs-key .rs-order, .rs-key .rs-who { display: none; } }
+@media (max-width: 860px) { .rs-key .rs-who { display: none; } }
 .tw { font-size: 11px; font-weight: 500; color: var(--ink-3); margin-left: 4px; }
 .hand-task { display: block; font-size: 13px; color: var(--ink-2); margin-top: 2px; } .hand-task small { color: var(--ink-3); font-weight: 650; margin-right: 6px; font-size: 12px; }
 .hand-from { display: block; font-size: 12px; color: var(--ink-2); }
@@ -816,3 +816,23 @@ li.sg { background: none; border: 0; color: var(--ink); }
   .map-ends { flex-wrap: wrap; }
   main { padding-left: 16px; padding-right: 16px; }
 }
+
+/* 독립 검토(기능·디자인) 뒤 손질 */
+/* 결정 요청: 고르기 전에는 선택지를 한 줄씩 둔다. 설명은 옆에 옅게 두고, 고른 안만 설명을 온전히 편다. */
+.decision .options { grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.decision:not(.locked) .opt { padding: 10px 14px; min-width: 0; }
+.decision:not(.locked) .opt-body { flex: 1 1 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; }
+.decision:not(.locked) .opt-l { flex: none; max-width: 100%; color: var(--ink); }
+.decision:not(.locked) .opt-fx { flex: 1 1 240px; min-width: 0; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.decision:not(.locked) .opt.on .opt-fx, .decision:not(.locked) .opt:focus-within .opt-fx { flex-basis: 100%; font-size: 14px; white-space: normal; color: var(--ink); }
+/* 단계 점: 여섯 가지 상태가 올려놓지 않아도 모양으로 갈린다. 범례는 어느 폭에서나 남긴다. */
+.rs-d { flex: none; }
+.rs-none { border-color: var(--ink-3); }
+.rs-redo { border: 2px solid var(--hold); background: radial-gradient(circle, var(--hold) 0 1.5px, transparent 2px); }
+.rs-na { width: 10px; height: 10px; border-radius: 0; background: linear-gradient(var(--ink-3), var(--ink-3)) center / 8px 2px no-repeat; }
+/* 요구사항 줄의 사람 이름은 자리가 모자라면 말줄임으로 자른다. */
+@media (min-width: 901px) { .spine .req-line { grid-template-columns: auto minmax(0, 1fr) 58px 250px 76px; } }
+.req-who .who { flex: none; } .req-who .who ~ .who { flex: 0 1 auto; min-width: 0; } .req-who .who b { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.req-who .who .av, .req-who .who .me, .req-who .who .tw, .req-who .more-n { flex: none; }
+/* 접힌 중간 목표라도 아래에 요구사항이 보이면 화살표는 펼친 쪽을 가리킨다. */
+.mile.closed:not(.quiet) .chev { transform: rotate(45deg) translate(-2px, -2px); }

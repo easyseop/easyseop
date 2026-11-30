@@ -419,6 +419,19 @@
   // 시스템이 만드는 다음 조치 문구들. 이 모양이 아니면 사람이 쓴 것으로 보고 고치지 않는다.
   const SYS_NEXT = [/통과를 확인하고 업무를 완료 처리한다$/, /통과를 확인하고 남은 조치를 정한다$/, /에서 지적된 내용을 보완하고 (.+ )?다시 요청한다$/, /실패 원인을 확인하고 고친 뒤 다시 검증을 요청한다$/,
     /^다시 구현한 내용의 검증을 요청한다$/, /^구현 완료를 보고하고 제3자 기능 검증을 (다시 )?요청한다$/, /^바뀐 완료 조건을 반영해 구현 완료를 보고하고 제3자 기능 검증을 요청한다$/, /^현행 기준으로 제3자 (기능 검증을|검수를) 요청한다$/, /^제3자 (기능 검증을|검수를) 다시 요청한다$/];
+  // 시스템이 써 둔 다음 조치를 지금 단계 상태(st)에 맞춰 다시 정한다. 사람이 직접 쓴 다음 조치와, 다른 사람에게 요청이 가 있는 동안의 문구는 건드리지 않는다(null).
+  function sysNext(task, st) {
+    if (task.status === 'done' || (task.decision && !task.decision.chosen) || task.next_owner_id !== task.assignee_id || !SYS_NEXT.some((re) => re.test(task.next_action))) return null;
+    const f = st.find((x) => x.key === 'func'), bad = st.find((x) => x.state === 'fail' && x.key !== 'func');
+    if (!f) return null;
+    const noImpl = implMissing(st, task), e = eulCore(f.label);
+    return noImpl ? (task.criteria_version > 1 && f.state === 'none' ? `바뀐 완료 조건을 반영해 구현 완료를 보고하고 ${f.label}${e} 요청한다` : `구현 완료를 보고하고 ${f.label}${e} ${f.state === 'none' ? '요청한다' : '다시 요청한다'}`)
+      : f.state === 'fail' ? `${f.label}에서 지적된 내용을 보완하고 다시 요청한다`
+      : f.state === 'redo' ? `${f.label}${e} 다시 요청한다`
+      : f.state === 'none' ? `현행 기준으로 ${f.label}${e} 요청한다`
+      : bad ? `${bad.label}에서 지적된 내용을 보완하고 ${bad.label}${eulCore(bad.label)} 다시 요청한다`
+      : `${f.label} 통과를 확인하고 업무를 완료 처리한다`;
+  }
   const stage_label = (defs, key) => (defs.find((d) => d.key === key) || {}).label || '검증';
   const stageDefs = (task) => (task.track === 'check' ? [Object.assign({}, STAGES[1], { label: '제3자 검수', pass: '검수 통과', fail: '반려', none: '미실시' })] : STAGES);
   const kindLabel = (task, kind) => { const d = stageDefs(task).find((x) => x.key === kind); return d ? (kind === 'impl' ? KINDS.impl : d.label) : KINDS[kind]; };
@@ -487,6 +500,8 @@
       can_complete: mayComplete(state, t, uid) && t.status !== 'done' && !(t.decision && !t.decision.chosen) && stagesOf(state, t).some((x) => x.key === 'func' && x.state === 'pass') && !stagesOf(state, t).some((x) => x.state === 'fail') && !implMissing(stagesOf(state, t), t),
       may_complete: mayComplete(state, t, uid), project_owner: pubUser(state, projectOwner(state, t)),
       latest_impl: latestImplId(state, t),
+      // 완료 조건을 지금 바꾸면 시스템이 다시 쓸 다음 조치(저장 전 안내용). 다시 쓰지 않으면 null.
+      next_if_criteria_change: (() => { const nt = Object.assign({}, t, { criteria_version: t.criteria_version + 1 }); const na = sysNext(nt, stagesOf(state, nt)); return na && na !== t.next_action ? na : null; })(),
       criteria_log: t.criteria_log.map((c) => ({ version: c.version, items: c.items.slice(), at: c.at, by: pubUser(state, c.by) })),
       rationale: t.rationale.map((r) => {
         // 근거가 가리키는 자료를 볼 수 없으면 연결만 뺀다.
@@ -763,7 +778,7 @@
     const ag = state.agents.find((a) => a.id === uid && a.task_id === task.id);
     if (ag) { ag.last_result = text; ag.last_result_at = now; ag.last_polled_at = now; ag.connected = true; }
     return ok({
-      saved: { record_id: rec.id, summary: (kind === 'impl' ? '구현 완료 보고가 기록되었습니다.' : stage ? `${stage.label} 결과가 ‘${stage[outcome]}’${ro(stage[outcome])} 기록되었습니다.` : '기록 1건이 추가되었습니다.') + (reopened ? ' 업무가 완료에서 진행 중으로 돌아갔습니다.' : '') + (returned ? ` 다음 조치 담당자가 업무 담당자 ${nameOf(state, task.assignee_id)} 님으로 변경되었습니다.` : '') + (ho && !reopened ? (ho.purpose === 'work' ? ` 업무 담당자와 다음 조치 담당자가 모두 ${nameOf(state, ho.to)} 님으로 변경되었습니다.` : ` ${nameOf(state, ho.to)} 님에게 ${ho.stage !== 'func' ? stage_label(defs, ho.stage) + eulCore(stage_label(defs, ho.stage)) : task.track === 'check' ? '검수를' : '검증을'} 요청했습니다.`) : '') },
+      saved: { record_id: rec.id, kept: kind === 'note' && !ho && task.status !== 'done' && !!task.next_owner_id, summary: (kind === 'impl' ? '구현 완료 보고가 기록되었습니다.' : stage ? `${stage.label} 결과가 ‘${stage[outcome]}’${ro(stage[outcome])} 기록되었습니다.` : '기록 1건이 추가되었습니다.') + (reopened ? ' 업무가 완료에서 진행 중으로 돌아갔습니다.' : '') + (returned ? ` 다음 조치 담당자가 업무 담당자 ${nameOf(state, task.assignee_id)} 님으로 변경되었습니다.` : '') + (ho && !reopened ? (ho.purpose === 'work' ? ` 업무 담당자와 다음 조치 담당자가 모두 ${nameOf(state, ho.to)} 님으로 변경되었습니다.` : ` ${nameOf(state, ho.to)} 님에게 ${ho.stage !== 'func' ? stage_label(defs, ho.stage) + eulCore(stage_label(defs, ho.stage)) : task.track === 'check' ? '검수를' : '검증을'} 요청했습니다.`) : '') },
       task: taskDetail(state, task, uid),
     });
   }
@@ -848,8 +863,12 @@
     const rest = changes.filter((c) => !['status', 'current_state', 'assignee_id', 'next_owner_id'].includes(c.field)).map((c) => c.label);
     const what = [moved ? `${nameOf(state, task.next_owner_id)} 님에게 인계` : '', st ? `상태: ${st.to}` : '', rest.length ? rest.join(', ') + ' 변경' : ''].filter(Boolean).join('. ');
     if (what) logChange(state, task, what, uid, now);
+    const edited = changes.length;
+    // 저장 전에 알린 것을 저장 후에도 그대로 적는다: 완료 조건이 바뀌면 이전 결과는 종전 기준으로 남는다.
+    if (criteriaChanged && task.track !== 'check') changes.push({ field: 'criteria_impl', label: '구현 단계', from: '', to: '현행 기준에서는 미실시 · 구현 완료를 다시 보고' });
+    if (criteriaChanged) changes.push({ field: 'criteria_results', label: '지금까지의 검증 결과', from: '', to: '종전 기준으로 남음 · 새 조건으로 다시 검증' });
     return ok({
-      saved: { summary: `${changes.length}개 항목이 반영되었습니다.`, changes, criteria_changed: criteriaChanged },
+      saved: { summary: `${edited}개 항목이 반영되었습니다.`, changes, criteria_changed: criteriaChanged },
       task: taskDetail(state, task, uid),
     });
   }
@@ -1002,16 +1021,9 @@
             touched = true;
           }
           // 시스템이 써 둔 다음 조치는 저장할 때마다 지금 상태에서 다시 정한다. 사람이 직접 쓴 다음 조치와, 다른 사람에게 요청이 가 있는 동안의 문구는 건드리지 않는다.
-          if (task.status !== 'done' && !(task.decision && !task.decision.chosen) && task.next_owner_id === task.assignee_id && SYS_NEXT.some((re) => re.test(task.next_action))) {
-            const f = stNow.find((x) => x.key === 'func'), bad = stNow.find((x) => x.state === 'fail' && x.key !== 'func');
-            const noImpl = implMissing(stNow, task), e = f ? eulCore(f.label) : '';
-            const na = !f ? null
-              : noImpl ? (task.criteria_version > 1 && f.state === 'none' ? `바뀐 완료 조건을 반영해 구현 완료를 보고하고 ${f.label}${e} 요청한다` : `구현 완료를 보고하고 ${f.label}${e} ${f.state === 'none' ? '요청한다' : '다시 요청한다'}`)
-              : f.state === 'fail' ? `${f.label}에서 지적된 내용을 보완하고 다시 요청한다`
-              : f.state === 'redo' ? `${f.label}${e} 다시 요청한다`
-              : f.state === 'none' ? `현행 기준으로 ${f.label}${e} 요청한다`
-              : bad ? `${bad.label}에서 지적된 내용을 보완하고 ${bad.label}${eulCore(bad.label)} 다시 요청한다`
-              : `${f.label} 통과를 확인하고 업무를 완료 처리한다`;
+          {
+            const na = sysNext(task, stNow);
+            const f = stNow.find((x) => x.key === 'func'), bad = stNow.find((x) => x.state === 'fail' && x.key !== 'func'), noImpl = implMissing(stNow, task);
             if (na && na !== task.next_action) {
               if (res.body.saved.changes) res.body.saved.changes.push({ field: 'next_action', label: '다음 조치', from: task.next_action, to: na });
               res.body.saved.summary = (res.body.saved.summary || '') + ` 다음 조치는 ‘${na}’로 변경되었습니다.`;
@@ -1021,6 +1033,11 @@
               else if (task.handoff_kind === 'result' && !(f.state === 'pass' && !bad)) { task.handoff_kind = f.state === 'redo' ? 'void' : f.state === 'none' ? 'criteria' : 'fail'; task.handoff_from = uid; task.handed_at = now; }
               touched = true;
             }
+          }
+          // 메모만 남긴 저장은 넘어가는 것이 없다는 사실도 적는다.
+          if (res.body.saved.kept) {
+            if (touched) res.body.saved.kept = false;
+            else res.body.saved.summary += ` 다음 조치와 다음 조치 담당자 ${nameOf(state, task.next_owner_id)} 님은 그대로입니다.`;
           }
           if (touched) res.body.task = taskDetail(state, task, uid);
         }

@@ -655,3 +655,36 @@ test('끝난 업무에 메모가 붙어도 완료한 시각과 완성 예상은 
   const pick = (b) => JSON.stringify(b.milestones.map((m) => m.requirements.map((q) => q.done_at)));
   assert.equal(pick(after), pick(before));
 });
+
+test('메모만 남기면 다음 조치와 다음 조치 담당자가 그대로라고 알린다', () => {
+  const s = mk();
+  const r = send(s, 'u_me', 'POST', 'tasks/t4/records', { kind: 'note', body: '강남점 점주 수신 확인' }, 'keep-1');
+  assert.equal(r.status, 200);
+  assert.ok(r.body.saved.summary.includes('다음 조치와 다음 조치 담당자 한서윤(제품기획팀) 님은 그대로입니다.'));
+  assert.equal(r.body.task.next_owner.id, 'u_me');
+  // 넘기는 저장에는 그 문장이 붙지 않는다.
+  const t = r.body.task;
+  const h = send(s, 'u_me', 'POST', 'tasks/t4/records', { kind: 'note', body: '검수 요청', rev: t.rev, handoff: { next_owner_id: 'u_jisu1', next_action: '결과를 검수하고 검수 결과를 기록한다', purpose: 'review' } }, 'keep-2');
+  assert.equal(h.status, 200);
+  assert.ok(!h.body.saved.summary.includes('그대로'));
+});
+
+test('완료 조건을 바꾸면 저장 전 안내(다시 쓰일 다음 조치)와 저장 후 반영 내용이 같다', () => {
+  const s = mk();
+  let t = get(s, 'u_me', 'tasks/t4').body.task;
+  assert.equal(t.next_if_criteria_change, null); // 사람이 쓴 다음 조치는 시스템이 다시 쓰지 않는다
+  send(s, 'u_me', 'POST', 'tasks/t4/records', { kind: 'note', body: '검수 요청', rev: t.rev, handoff: { next_owner_id: 'u_jisu1', next_action: '결과를 검수하고 검수 결과를 기록한다', purpose: 'review' } }, 'cc-1');
+  const p = send(s, 'u_jisu1', 'POST', 'tasks/t4/records', { kind: 'func', outcome: 'pass', body: '수신 확인 두 건을 봤다', evidence: '문자 회신 2건', criteria_version: 1 }, 'cc-2');
+  assert.equal(p.status, 200);
+  t = get(s, 'u_me', 'tasks/t4').body.task;
+  assert.equal(t.next_action, '제3자 검수 통과를 확인하고 업무를 완료 처리한다');
+  assert.equal(t.next_if_criteria_change, '현행 기준으로 제3자 검수를 요청한다');
+  const r = send(s, 'u_me', 'PATCH', 'tasks/t4', { rev: t.rev, fields: { done_criteria: ['새 조건'] } }, 'cc-3');
+  assert.equal(r.status, 200);
+  const ch = r.body.saved.changes;
+  assert.equal(ch.find((c) => c.field === 'next_action').to, t.next_if_criteria_change);
+  assert.ok(ch.find((c) => c.field === 'criteria_results').to.includes('종전 기준'));
+  assert.ok(!ch.some((c) => c.field === 'criteria_impl')); // 검수 업무에는 구현 단계가 없다
+  assert.equal(r.body.saved.summary.startsWith('1개 항목이 반영되었습니다.'), true);
+  assert.equal(r.body.task.next_action, t.next_if_criteria_change);
+});
