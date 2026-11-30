@@ -870,3 +870,10 @@ li.sg { background: none; border: 0; color: var(--ink); }
 .req .tasks .trow .t-ttl a:hover { color: var(--ink); }
 .req.multi.open .req-ttl > .chip { display: none; } /* 펼치면 어느 업무의 실패인지가 아래에 나오므로 위에서는 되풀이하지 않는다 */
 @media (max-width: 620px) { .req .tasks { margin-left: 8px; } }
+
+/* 업무 묶음은 요구사항 줄 아래의 따로 선 상자다. 업무의 상태는 동그라미가 아니라 낱말로 적는다(동그라미는 하위 항목 표시로 읽힌다). */
+.req .tasks { margin: 4px 0 14px 34px; padding: 0 14px 4px; border: 1px solid var(--hair); border-left: 3px solid var(--thread); border-radius: 10px; background: rgb(255 255 255 / .75); }
+.tasks-h { margin: 0 -14px 2px; padding: 6px 14px; background: var(--thread-soft); color: var(--thread-ink); border-radius: 0 9px 0 0; }
+.req .tasks .trow .t-what { display: flex; align-items: flex-start; gap: 10px; }
+.t-st { flex: none; min-width: 64px; } .t-st .chip { font-size: 12px; }
+@media (max-width: 620px) { .req .tasks { margin-left: 8px; } }
