@@ -641,3 +641,17 @@ test('코드를 고친 뒤 재검증 필요로 남은 뒤 단계도 다시 요�
   const p = send(s, 'u_new', 'POST', 'tasks/t6/records', { kind: 'field', outcome: 'pass', body: '됨', evidence: 'x', criteria_version: 1 }, 'g');
   assert.equal(p.body.task.next_owner.id, 'u_dev'); assert.match(p.body.task.next_action, /완료 처리한다$/);
 });
+
+test('끝난 업무에 메모가 붙어도 완료한 시각과 완성 예상은 달라지지 않는다', () => {
+  const s = mk();
+  const done = Object.values(s.tasks).find((t) => t.status === 'done');
+  const before = get(s, 'u_me', 'projects/' + done.project_id).body;
+  const at = done.done_at;
+  assert.ok(at);
+  const r = core.handle(s, { method: 'POST', path: `tasks/${done.id}/records`, userId: 'u_me', body: { kind: 'note', body: '참고 메모' }, idemKey: 'memo-done', now: Date.parse('2026-12-20T00:00:00Z') });
+  assert.equal(r.status, 200);
+  assert.equal(s.tasks[done.id].done_at, at);
+  const after = get(s, 'u_me', 'projects/' + done.project_id).body;
+  const pick = (b) => JSON.stringify(b.milestones.map((m) => m.requirements.map((q) => q.done_at)));
+  assert.equal(pick(after), pick(before));
+});

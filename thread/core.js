@@ -352,6 +352,8 @@
       { id: 'g7', project_id: 'p2', task_id: 't11', text: '김지수(재무팀) 님에게 인계', actor_id: 'u_dev', at: ago(12) },
     ];
 
+    // 완료한 시각은 사실로 적어 둔다(상태는 계산하지만, 언제 끝났는지는 뒤에 메모가 붙어도 바뀌면 안 된다).
+    Object.values(tasks).forEach((t) => { if (t.status === 'done') t.done_at = t.updated_at; });
     const seen = {};
     Object.keys(users).forEach((id) => { seen[id] = ago(24); });
     return { users, projects, tasks, records, materials, agents, changes, seen, idem: {}, seq: 100 };
@@ -580,12 +582,27 @@
     const reqView = (r) => {
       const ts = tasksOfReq(state, r.id).filter((t) => canSee(state, t, uid));
       // 요구사항 상태는 구성원 모두에게 사실대로 보인다. 볼 수 없는 업무는 내용 없이 건수만 알린다.
-      return { id: r.id, title: r.title, status: reqStatus(state, r), note: r.note || '', tasks: ts.map((t) => taskSummary(state, t)), hidden_tasks: tasksOfReq(state, r.id).length - ts.length };
+      // 요구사항 단위로 본 검증 단계: 볼 수 있는 업무들의 단계를 합친다. 한 건이라도 실패면 실패, 모두 통과여야 통과.
+      const stages = ['impl', 'func', 'field', 'deploy'].map((key) => {
+        const sts = ts.map((t) => stagesOf(state, t).find((x) => x.key === key)).filter(Boolean).map((x) => x.state);
+        const state1 = !sts.length ? 'na' : sts.includes('fail') ? 'fail' : sts.includes('redo') ? 'redo' : sts.every((x) => x === 'pass') ? 'pass' : sts.includes('pass') ? 'part' : 'none';
+        return { key, state: state1 };
+      });
+      const st = reqStatus(state, r);
+      const doneAt = st === 'done' ? ts.map((t) => { return t.done_at || t.updated_at; }).sort().pop() || null : null;
+      return { id: r.id, title: r.title, status: st, note: r.note || '', stages, done_at: doneAt, tasks: ts.map((t) => taskSummary(state, t)), hidden_tasks: tasksOfReq(state, r.id).length - ts.length };
     };
+    // 완성 예상: 최근 14일 동안 완료된 요구사항 수로 속도를 잰다. 근거를 함께 돌려주고, 자료가 없으면 예상하지 않는다.
+    const milestonesV = p.milestones.map((m) => ({ id: m.id, title: m.title, requirements: m.requirements.map(reqView) }));
+    const allR = milestonesV.flatMap((m) => m.requirements), nowMs = Date.now(), DAYS = 14;
+    const recent = allR.filter((r) => r.done_at && nowMs - Date.parse(r.done_at) <= DAYS * 864e5).length;
+    const remain = allR.filter((r) => r.status !== 'done').length;
+    const pace = { window_days: DAYS, done_recent: recent, remaining: remain, eta_days: recent && remain ? Math.ceil(remain / (recent / DAYS)) : null,
+      blocked: allR.filter((r) => r.status === 'blocked').length, hold: allR.filter((r) => r.status === 'hold').length };
     return ok({
       id: p.id, name: p.name, goal: p.goal, start: p.start, finish: p.finish, progress: progressOf(state, p),
       members: p.members.map((id) => pubUser(state, id)),
-      milestones: p.milestones.map((m) => ({ id: m.id, title: m.title, requirements: m.requirements.map(reqView) })),
+      milestones: milestonesV, pace,
       later: p.later.map(reqView),
     });
   }
@@ -713,7 +730,7 @@
     let reopened = false;
     if (task.status === 'done' && (kind === 'impl' || (['func', 'field', 'deploy'].includes(kind) && outcome === 'fail'))) {
       reopened = true;
-      task.status = 'doing'; task.next_owner_id = task.assignee_id;
+      task.status = 'doing'; task.done_at = null; task.next_owner_id = task.assignee_id;
       task.next_action = kind === 'impl' ? '다시 구현한 내용의 검증을 요청한다' : `${stage.label} 실패 원인을 확인하고 고친 뒤 다시 검증을 요청한다`;
       task.current_state = kind === 'impl' ? '완료 후 구현이 다시 보고되어 다시 열렸다. 이전 검증 결과는 효력이 없다.' : `완료 후 ${stage.label}에서 실패해 다시 열렸다.`;
       task.handoff_from = uid; task.handed_at = now; task.handoff_kind = 'reopen'; task.state_at = now;
@@ -820,7 +837,7 @@
       next.criteria_log = task.criteria_log.concat([{ version: next.criteria_version, items: next.done_criteria.slice(), at: now, by: uid }]);
     }
     if (next.assignee_id !== task.assignee_id) changes.push({ field: 'assignee_id', label: '업무 담당자', from: nameOf(state, task.assignee_id), to: nameOf(state, next.assignee_id) });
-    Object.assign(task, next, { rev: task.rev + 1, updated_at: now });
+    Object.assign(task, next, { rev: task.rev + 1, done_at: next.status === 'done' ? (task.status === 'done' ? task.done_at || task.updated_at : now) : null, updated_at: now });
     state.records.push({
       id: nextId(state, 'c'), task_id: task.id, author_id: uid, kind: 'edit', outcome: null,
       body: changes.map((c) => `${c.label}: ${c.from} → ${c.to}`).join('\n') + (criteriaChanged ? '\n완료 조건이 바뀌어 지금까지의 검증 결과는 종전 기준으로 남습니다.' : ''),
