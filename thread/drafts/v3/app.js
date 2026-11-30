@@ -244,13 +244,19 @@
     const n = h.decisions.length + h.handoffs.length, sc = h.since;
     // 변경 목록도 요구사항이 단위다: 요구사항 한 줄(프로젝트 · 가장 눈여겨볼 변경 · 그 밖 몇 건), 펼치면 그 요구사항의 변경들. 묶음과 대표 변경은 core가 계산한다.
     const change = (c) => `<li><a href="#task-${c.task_id}"><b>${esc(toMe(c.text))}</b><span class="clip" title="${esc(c.task_title)}">${esc(c.task_title)}</span></a><small>${nm(c.actor)} · ${when(c.at)}</small></li>`;
-    const group = (g) => `<li><details class="chg"><summary><b class="clip" title="${esc(g.requirement.title)}">${esc(g.requirement.title)}</b>${when(g.at)}
+    const group = (g) => `<li><details class="chg lv-${g.level}"><summary><b class="clip" title="${esc(g.requirement.title)}">${esc(g.requirement.title)}</b>${when(g.at)}
         <span class="chg-sub clip"><span class="chg-proj">${esc(g.project.name)}</span><em>${esc(g.headline)}</em>${g.count > 1 ? ` <small>외 ${g.count - 1}건</small>` : ''}</span></summary>
         <ul class="feed">${g.changes.map(change).join('')}</ul></details></li>`;
+    // 같은 프로젝트에서 같은 변화가 여러 요구사항에 일어났으면 한 줄로 합친다("요구사항 7개 · 제3자 기능 검증 통과"). 펼치면 요구사항별로 나온다.
+    const others = []; sc.requirements.filter((g) => g.level === 'other').forEach((g) => { const k = g.project.id + '|' + g.headline; let m = others.find((x) => x.k === k); if (!m) { m = { k, project: g.project, headline: g.headline, at: g.at, items: [] }; others.push(m); } m.items.push(g); });
+    const merged = (m) => (m.items.length === 1 ? group(m.items[0]) : `<li><details class="chg chg-many"><summary><b class="clip">${esc(m.project.name)} <span class="chg-n">요구사항 ${m.items.length}개</span></b>${when(m.at)}
+        <span class="chg-sub clip"><em>${esc(m.headline)}</em></span></summary><ul class="chgs sub">${m.items.map(group).join('')}</ul></details></li>`);
+    const sect = (label, cls, rows) => (rows.length ? `<h3 class="chg-h chg-h-${cls}">${label} <span class="num">${rows.length}</span></h3><ul class="chgs">${rows.join('')}</ul>` : '');
     const sinceName = sc.at ? '미확인 변경' : '최근 변경';
-    const since = `<details class="pop since" id="since"><summary>${icon('changes')}${sinceName} <span class="num">요구사항 ${sc.req_total}개</span></summary>
+    const since = `<details class="pop since" id="since"><summary>${icon('changes')}${sinceName} <span class="num">요구사항 ${sc.req_total}개</span>${sc.req_me ? `<span class="since-me">나에게 ${sc.req_me}</span>` : ''}</summary>
       <div class="pop-body" role="group" aria-label="${sinceName}">
-      ${sc.total ? `<ul class="chgs">${sc.requirements.map(group).join('')}</ul><div class="pop-act"><button class="btn sm" data-act="seen">확인 처리</button></div>`
+      ${sc.total ? `<div class="pop-act top"><button class="btn sm" data-act="seen">확인 처리</button></div>
+        ${sect('나에게 온 것', 'me', sc.requirements.filter((g) => g.level === 'me').map(group))}${sect('이상', 'issue', sc.requirements.filter((g) => g.level === 'issue').map(group))}${sect('그 밖의 진행', 'other', others.map(merged))}`
         : `<p class="muted small">${sc.at ? esc(abs(sc.at)) + ' 이후 변경이 없습니다.' : '변경이 없습니다.'}</p>`}</div></details>`;
     const myCount = (pid) => h.decisions.concat(h.handoffs).filter((t) => t.project.id === pid).length;
     const proj = h.projects.map((p) => {
@@ -344,7 +350,7 @@
     const headline = `<div class="brief-big">${remain ? `요구사항 <b>${remain}개</b> 남음` : '요구사항 <b>모두 완료</b>'}${remain && etaText ? `<details class="eta"><summary>${etaText}</summary><span class="eta-why">최근 ${p.pace.window_days}일 동안 요구사항 ${p.pace.done_recent}개 완료 기준${p.pace.hold ? ` · 보류 ${p.pace.hold}개는 다시 시작되어야 함` : ''}</span></details>` : ''}
         ${myDec + myHand ? `<a class="brief-me" href="#home">처리할 업무 ${myDec + myHand}건</a>` : ''}</div>`;
     const sinceLine = groups.length ? `<details class="brief-since"><summary>${sc && sc.at ? '마지막 확인 이후' : '최근'} 요구사항 <b>${groups.length}개</b>가 달라짐</summary>
-          <ul class="gap">${groups.map((g) => `<li><button class="gap-row" data-act="goto" data-v="req-${g.requirement.id}">${chip(g.requirement.status)}<b class="clip">${esc(g.requirement.title)}</b><span class="gap-what clip">${esc(g.headline)}${g.count > 1 ? ` <small>외 ${g.count - 1}건</small>` : ''}</span></button></li>`).join('')}</ul></details>` : '';
+          <ul class="gap">${groups.map((g) => `<li><button class="gap-row" data-act="goto" data-v="req-${g.requirement.id}">${chip(g.requirement.status)}<b class="clip">${esc(g.requirement.title)}</b><span class="gap-what clip lv-${g.level}">${esc(g.headline)}${g.count > 1 ? ` <small>외 ${g.count - 1}건</small>` : ''}</span></button></li>`).join('')}</ul></details>` : '';
     // 목록: 지금 하는 중간 목표만 펼쳐 둔다. 끝난 것과 아직 오지 않은 것은 한 줄. 단, 막힘·보류·실패·내 차례인 요구사항은 접힌 중간 목표에서도 보인다.
     const miles = p.milestones.map((m, i) => {
       const rs = m.requirements.filter(show);

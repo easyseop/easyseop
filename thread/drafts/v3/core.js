@@ -609,12 +609,15 @@
       g.count += 1; g.changes.push(chView(c));
       c.text.split(/\. /).forEach((seg) => { const w = weigh(seg); if (w > g.top) { g.top = w; g.headline = brief(seg); } }); // fresh는 최근 것부터이므로 같은 무게면 먼저 본 것이 남는다
     });
-    byReq.forEach((g) => { delete g.top; });
+    // 묶음의 갈래: 나에게 온 것(me) > 이상(issue: 실패·재검증 필요·막힘·확인 안 됨) > 그 밖(other). 나에게 온 것과 이상을 먼저 놓는다.
+    byReq.forEach((g) => { g.level = g.top >= 6 ? 'me' : g.top === 5 ? 'issue' : 'other'; delete g.top; });
+    const lv = { me: 0, issue: 1, other: 2 };
+    byReq.sort((a, b) => lv[a.level] - lv[b.level] || (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
     const since = {
       at: seenAt, total: fresh.length,
       until: fresh.length ? fresh[0].at : seenAt,
       changes: fresh.map(chView),
-      req_total: byReq.length, requirements: byReq,
+      req_total: byReq.length, req_me: byReq.filter((g) => g.level === 'me').length, req_issue: byReq.filter((g) => g.level === 'issue').length, requirements: byReq,
     };
     return ok({
       me: pubUser(state, uid), since,
