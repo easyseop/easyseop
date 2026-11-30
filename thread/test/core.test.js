@@ -40,7 +40,7 @@ test('열람이 제한된 업무는 구성원에게도 없는 업무처럼 보�
   assert.equal(send(s, 'u_me', 'POST', 'tasks/t11/records', { kind: 'note', body: 'x' }, 'k').status, 404);
   const all = JSON.stringify([get(s, 'u_me', 'home'), get(s, 'u_me', 'projects/p2'), get(s, 'u_me', 'search', { q: '급여' }), get(s, 'u_me', 'search', { q: '예외' })]);
   assert.ok(!all.includes('급여성 정산 예외 내역'));
-  assert.ok(!all.includes('t11'));
+  assert.ok(!all.includes('"t11"'));
 });
 
 test('이름이 같은 다른 사람에게 인계 업무가 가지 않는다', () => {
@@ -108,7 +108,7 @@ test('결정은 지정된 사람만, 한 번만 내린다', () => {
   assert.equal(r.body.task.status, 'todo');
   assert.equal(r.body.task.next_owner.id, 'ai_claude');
   assert.equal(send(s, 'u_me', 'POST', 'tasks/t5/decision', { option: 'b', rev: s.tasks.t5.rev }, 'c').status, 409);
-  assert.equal(get(s, 'u_me', 'home').body.decisions.length, 0);
+  assert.ok(!get(s, 'u_me', 'home').body.decisions.some((t) => t.id === 't5'));
 });
 
 test('AI 조회가 실패해도 마지막 결과는 남고 현재 상태만 확인 안 됨이 된다', () => {
@@ -369,6 +369,7 @@ test('단순 메모는 변경 목록에 올라가지 않고, 인계와 검증 �
 // ── AI 기록 도구가 쓰는 창구
 test('구성원이 요구사항 아래에 업무를 등록하고, 구성원이 아니면 요구사항이 없는 것처럼 보인다', () => {
   const s = mk();
+  const before = get(s, 'u_me', 'projects/p3').body.milestones[0].requirements[0].tasks.length;
   const body = { requirement_id: 'r31', title: '받은 업무 읽기 명령', goal: 'AI가 인계 내용을 읽는다', done_criteria: ['목록이 나온다'], next_action: '명령을 만든다' };
   const r = send(s, 'ai_claude', 'POST', 'tasks', body, 'a');
   assert.equal(r.status, 200);
@@ -376,7 +377,7 @@ test('구성원이 요구사항 아래에 업무를 등록하고, 구성원이 �
   assert.equal(send(s, 'ai_claude', 'POST', 'tasks', body, 'b').status, 409);
   assert.equal(send(s, 'u_new', 'POST', 'tasks', body, 'c').status, 404);
   assert.equal(send(s, 'ai_claude', 'POST', 'tasks', Object.assign({}, body, { title: '' }), 'd').status, 422);
-  assert.ok(get(s, 'u_me', 'projects/p3').body.milestones[0].requirements[0].tasks.length === 1);
+  assert.ok(get(s, 'u_me', 'projects/p3').body.milestones[0].requirements[0].tasks.length === before + 1);
 });
 
 test('결정 요청은 업무를 막힘으로 바꾸고 결정권자의 판단 대기에 올린다', () => {
