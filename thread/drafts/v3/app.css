@@ -891,3 +891,21 @@ li.sg { background: none; border: 0; color: var(--ink); }
 .rs-na { width: 14px; height: 7px; border: 0; background: linear-gradient(var(--ink-3), var(--ink-3)) center / 10px 1.5px no-repeat; }
 /* 업무의 상태: 동그라미 없이 글자만 */
 .t-st .chip .ic { display: none; } .t-st .chip { border-radius: 4px; padding: 1px 7px; }
+
+/* 요구사항 목록을 표처럼: 칸 이름 줄, 또렷한 줄 경계, 칸 사이 세로선. */
+.reqs { border: 1px solid rgb(23 24 43 / .16); padding: 0 16px; }
+.req + .req, .req-head + .req { border-top: 1px solid rgb(23 24 43 / .18); }
+.req-head { list-style: none; margin: 0 -16px; padding: 0 16px; background: rgb(23 24 43 / .045); border-radius: 19px 19px 0 0; border-bottom: 1px solid rgb(23 24 43 / .18); }
+.req-head .req-line { min-height: 0; padding: 6px 0; }
+.rh { font-size: 11px; font-weight: 700; color: var(--ink-2); white-space: nowrap; }
+.rh-ttl { grid-column: 1 / 3; } .rh-dots { grid-area: dots; justify-self: end; } .rh-who { grid-area: who; padding-left: 12px; } .rh-n { grid-area: n; justify-self: end; padding-right: 18px; }
+.req-line .req-who, .req-head .rh-who { border-left: 1px solid rgb(23 24 43 / .14); padding-left: 12px; align-self: stretch; }
+.req-line .req-n, .req-head .rh-n { border-left: 1px solid rgb(23 24 43 / .14); align-self: stretch; }
+.req-line .req-who { align-items: center; }
+.tasks-h { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); column-gap: 24px; }
+.req .tasks { border-color: rgb(23 24 43 / .2); border-left-color: var(--thread); }
+.req .tasks .trow + .trow { border-top: 1px solid rgb(23 24 43 / .14); }
+.req .tasks .trow .t-next { border-left: 1px solid rgb(23 24 43 / .14); padding-left: 14px; }
+@media (max-width: 900px) { .req-head { display: none; } .req-line .req-who, .req-line .req-n, .req .tasks .trow .t-next { border-left: 0; padding-left: 0; } .tasks-h span + span { display: none; } }
+.req-head { display: block; } .req-head .req-line { width: 100%; }
+.rh-ttl { grid-column: auto; grid-area: ttl; margin-left: -12px; }

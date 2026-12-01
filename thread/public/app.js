@@ -319,7 +319,7 @@
       ${reasons.map((t) => `<p class="t-reason">${reasonLine(t)}</p>`).join('')}
       ${r.note ? `<p class="req-note">${esc(r.note)}</p>` : ''}
       ${r.hidden_tasks ? `<p class="req-note lock">${icon('lock')}열람 제한 업무 ${r.hidden_tasks}건</p>` : ''}
-      ${n ? `<ul class="tasks" id="reqm-${r.id}" ${open ? '' : 'hidden'}><li class="tasks-h" aria-hidden="true">이 요구사항의 업무 ${n}건</li>${tasks}</ul>` : `${!r.hidden_tasks && !r.note ? '<span class="sr">연결된 업무 없음</span>' : ''}`}</li>`;
+      ${n ? `<ul class="tasks" id="reqm-${r.id}" ${open ? '' : 'hidden'}><li class="tasks-h" aria-hidden="true"><span>이 요구사항의 업무 ${n}건</span><span>다음 조치 · 담당자</span></li>${tasks}</ul>` : `${!r.hidden_tasks && !r.note ? '<span class="sr">연결된 업무 없음</span>' : ''}`}</li>`;
   }
   function viewProject(p, focus) {
     const all = p.milestones.flatMap((m) => m.requirements);
@@ -359,7 +359,7 @@
       const open = f !== 'all' ? true : S.ui.miles && m.id in S.ui.miles ? S.ui.miles[m.id] : st === 'current' || rs.some((r) => r.id === focus);
       const eye = rs.filter(needsEye).length, rest = rs.length - eye;
       return `<section class="mile ms-${st} ${open ? '' : 'closed'} ${eye ? '' : 'quiet'}" id="mile-${m.id}"><header><i class="no"><span class="sr">중간 목표 </span>${i + 1}</i><small class="lv-name">중간 목표</small><h3>${f === 'all' ? `<button class="mile-tog" data-act="mile" data-v="${m.id}" aria-expanded="${open}" aria-controls="mreqs-${m.id}">${esc(m.title)}</button>` : esc(m.title)}</h3>${st === 'current' ? '<em class="now">현재 위치</em>' : ''}<span class="count"><small>요구사항</small> ${d}/${m.requirements.length} 완료</span>${f === 'all' ? '<i class="chev" aria-hidden="true"></i>' : ''}</header>
-          ${rs.length ? `<ul class="reqs" id="mreqs-${m.id}">${rs.map((r) => reqRow(r, focus)).join('')}${eye && rest && f === 'all' ? `<li class="rest"><button class="link" data-act="mile" data-v="${m.id}">나머지 요구사항 ${rest}개 보기</button></li>` : ''}</ul>` : `<p class="muted pad" id="mreqs-${m.id}">이 상태의 요구사항이 없습니다.</p>`}</section>`;
+          ${rs.length ? `<ul class="reqs" id="mreqs-${m.id}"><li class="req-head" aria-hidden="true"><div class="req-line"><span class="rh rh-ttl">요구사항</span><span class="rh rh-dots">검증 단계</span><span class="rh rh-who">다음 조치 담당자</span><span class="rh rh-n">업무</span></div></li>${rs.map((r) => reqRow(r, focus)).join('')}${eye && rest && f === 'all' ? `<li class="rest"><button class="link" data-act="mile" data-v="${m.id}">나머지 요구사항 ${rest}개 보기</button></li>` : ''}</ul>` : `<p class="muted pad" id="mreqs-${m.id}">이 상태의 요구사항이 없습니다.</p>`}</section>`;
     }).join('');
     return `
       <header class="page-head row"><div><h1>${esc(p.name)}${p.id === 'p0' ? ' <span class="tag">실제 개발 현황</span>' : ''}</h1>
@@ -368,7 +368,7 @@
       <div class="filters" role="group" aria-label="상태로 걸러 보기"><span class="lv-name">요구사항</span>
         <button class="fbtn ${f === 'all' ? 'on' : ''}" aria-pressed="${f === 'all'}" data-act="filter" data-v="all">전체 ${all.length}</button>
         ${counts.map(([k, c]) => `<button class="fbtn ${f === k ? 'on' : ''} ${c ? '' : 'zero'}" aria-pressed="${f === k}" data-act="filter" data-v="${k}">${icon(k)}${STATUS[k]} ${c}</button>`).join('')}
-        <span class="rs-key" aria-hidden="true">${['pass', 'part', 'fail', 'redo', 'none', 'na'].map((k) => `<span class="rs-ex"><i class="rs-d rs-${k}"></i>${SG_WORD[k]}</span>`).join('')}<span class="rs-order">구현 → 제3자 기능 검증 → 실사용자 검증 → 운영 배포</span><span class="rs-who">다음 조치 담당자</span></span></div>
+        <span class="rs-key" aria-hidden="true">${['pass', 'part', 'fail', 'redo', 'none', 'na'].map((k) => `<span class="rs-ex"><i class="rs-d rs-${k}"></i>${SG_WORD[k]}</span>`).join('')}<span class="rs-order">구현 → 제3자 기능 검증 → 실사용자 검증 → 운영 배포</span></span></div>
       <div class="spine">${miles}</div>
       ${f !== 'all' && !all.some(show) ? `<div class="empty"><b>${STATUS[f]} 상태인 요구사항이 없습니다</b><p><button class="btn" data-act="filter" data-v="all">전체 보기</button></p></div>` : ''}
       <details class="later" ${focus && p.later.some((r) => r.id === focus) ? 'open' : ''}><summary>후순위 요구사항 ${p.later.length}개 <span>현재 범위 외 · 진척에서 제외</span></summary>
