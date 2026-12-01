@@ -877,3 +877,17 @@ li.sg { background: none; border: 0; color: var(--ink); }
 .req .tasks .trow .t-what { display: flex; align-items: flex-start; gap: 10px; }
 .t-st { flex: none; min-width: 64px; } .t-st .chip { font-size: 12px; }
 @media (max-width: 620px) { .req .tasks { margin-left: 8px; } }
+
+/* 층마다 이름을 붙이고 모양을 달리한다: 중간 목표 = 번호 네모, 요구사항 = 동그라미(상태), 검증 단계 = 네 칸 막대, 업무 = 글자 꼬리표. */
+.lv-name { font-size: 11px; font-weight: 700; color: var(--ink-3); letter-spacing: .02em; white-space: nowrap; }
+.mile > header .lv-name { margin-right: -4px; }
+.filters .lv-name { align-self: center; margin-right: 4px; }
+.cnt small, .count small { font-size: 11px; font-weight: 600; color: var(--ink-3); margin-right: 2px; }
+/* 검증 단계: 동그라미가 아니라 네 칸 막대(구현 · 제3자 · 실사용자 · 배포) */
+.rs { gap: 3px; }
+.rs-d, .rs-fail { width: 14px; height: 7px; border-radius: 2px; }
+.rs-none { background: transparent; border: 1.5px solid var(--ink-3); }
+.rs-redo { border: 1.5px dashed var(--hold); background: none; }
+.rs-na { width: 14px; height: 7px; border: 0; background: linear-gradient(var(--ink-3), var(--ink-3)) center / 10px 1.5px no-repeat; }
+/* 업무의 상태: 동그라미 없이 글자만 */
+.t-st .chip .ic { display: none; } .t-st .chip { border-radius: 4px; padding: 1px 7px; }

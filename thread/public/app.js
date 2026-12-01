@@ -335,7 +335,7 @@
         <ol class="map">${p.milestones.map((m, i) => {
           const d = m.requirements.filter((r) => r.status === 'done').length, st = stateOf(m);
           return `<li class="mcol ms-${st}"><div class="seg ms-${st}">${m.requirements.map((r) => `<button class="bd bd-${r.status}" style="--i:${bi++}" data-act="goto" data-v="req-${r.id}" title="${esc(r.title)} · ${STATUS[r.status]}" aria-label="${esc(r.title)}, ${STATUS[r.status]}">${icon(r.status)}</button>`).join('')}</div>
-            <button class="mlabel" data-act="goto" data-v="mile-${m.id}"><i class="no"><span class="sr">중간 목표 </span>${i + 1}</i><b>${esc(m.title)}</b><span class="cnt">${d}/${m.requirements.length}${st === 'current' ? ' <em class="now">현재 위치</em>' : ''}</span></button></li>`;
+            <button class="mlabel" data-act="goto" data-v="mile-${m.id}"><i class="no"><span class="sr">중간 목표 </span>${i + 1}</i><b>${esc(m.title)}</b><span class="cnt"><small>요구사항</small> ${d}/${m.requirements.length}${st === 'current' ? ' <em class="now">현재 위치</em>' : ''}</span></button></li>`;
         }).join('')}<li class="map-goal" aria-hidden="true"><i class="goal"></i></li></ol>`;
     // 브리핑: 들어오자마자 두 가지를 답한다 — 성공 조건까지 얼마나 남았나, 마지막으로 본 뒤 무엇이 달라졌나.
     // 문장은 지어 쓰지 않고 기록에서 계산한 것만 적는다.
@@ -358,14 +358,14 @@
       if (f !== 'all' && !rs.length) return '';
       const open = f !== 'all' ? true : S.ui.miles && m.id in S.ui.miles ? S.ui.miles[m.id] : st === 'current' || rs.some((r) => r.id === focus);
       const eye = rs.filter(needsEye).length, rest = rs.length - eye;
-      return `<section class="mile ms-${st} ${open ? '' : 'closed'} ${eye ? '' : 'quiet'}" id="mile-${m.id}"><header><i class="no"><span class="sr">중간 목표 </span>${i + 1}</i><h3>${f === 'all' ? `<button class="mile-tog" data-act="mile" data-v="${m.id}" aria-expanded="${open}" aria-controls="mreqs-${m.id}">${esc(m.title)}</button>` : esc(m.title)}</h3>${st === 'current' ? '<em class="now">현재 위치</em>' : ''}<span class="count">${d}/${m.requirements.length} 완료</span>${f === 'all' ? '<i class="chev" aria-hidden="true"></i>' : ''}</header>
+      return `<section class="mile ms-${st} ${open ? '' : 'closed'} ${eye ? '' : 'quiet'}" id="mile-${m.id}"><header><i class="no"><span class="sr">중간 목표 </span>${i + 1}</i><small class="lv-name">중간 목표</small><h3>${f === 'all' ? `<button class="mile-tog" data-act="mile" data-v="${m.id}" aria-expanded="${open}" aria-controls="mreqs-${m.id}">${esc(m.title)}</button>` : esc(m.title)}</h3>${st === 'current' ? '<em class="now">현재 위치</em>' : ''}<span class="count"><small>요구사항</small> ${d}/${m.requirements.length} 완료</span>${f === 'all' ? '<i class="chev" aria-hidden="true"></i>' : ''}</header>
           ${rs.length ? `<ul class="reqs" id="mreqs-${m.id}">${rs.map((r) => reqRow(r, focus)).join('')}${eye && rest && f === 'all' ? `<li class="rest"><button class="link" data-act="mile" data-v="${m.id}">나머지 요구사항 ${rest}개 보기</button></li>` : ''}</ul>` : `<p class="muted pad" id="mreqs-${m.id}">이 상태의 요구사항이 없습니다.</p>`}</section>`;
     }).join('');
     return `
       <header class="page-head row"><div><h1>${esc(p.name)}${p.id === 'p0' ? ' <span class="tag">실제 개발 현황</span>' : ''}</h1>
         <p class="goal-line"><span>목표</span>${esc(p.goal)}</p></div></header>
       ${mapOpen}${headline}${map0}${sinceLine}</section>
-      <div class="filters" role="group" aria-label="상태로 걸러 보기">
+      <div class="filters" role="group" aria-label="상태로 걸러 보기"><span class="lv-name">요구사항</span>
         <button class="fbtn ${f === 'all' ? 'on' : ''}" aria-pressed="${f === 'all'}" data-act="filter" data-v="all">전체 ${all.length}</button>
         ${counts.map(([k, c]) => `<button class="fbtn ${f === k ? 'on' : ''} ${c ? '' : 'zero'}" aria-pressed="${f === k}" data-act="filter" data-v="${k}">${icon(k)}${STATUS[k]} ${c}</button>`).join('')}
         <span class="rs-key" aria-hidden="true">${['pass', 'part', 'fail', 'redo', 'none', 'na'].map((k) => `<span class="rs-ex"><i class="rs-d rs-${k}"></i>${SG_WORD[k]}</span>`).join('')}<span class="rs-order">구현 → 제3자 기능 검증 → 실사용자 검증 → 운영 배포</span><span class="rs-who">다음 조치 담당자</span></span></div>
