@@ -95,6 +95,14 @@ def reset_password(
     )
 
 
+@router.get("/bulk-delete")
+@router.get("/{user_id}/delete")
+@router.get("/{user_id}/toggle-admin")
+def _post_only_redirect(current_user: User = Depends(require_owner)):
+    """POST 전용 주소를 새로고침/뒤로가기로 GET 하면 'Method Not Allowed' 대신 목록으로."""
+    return RedirectResponse("/users", status_code=303)
+
+
 @router.post("/bulk-delete")
 def bulk_delete_users(
     user_ids: list[int] = Form(default=[]),

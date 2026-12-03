@@ -69,3 +69,17 @@ def test_list_page_has_checkboxes(client, session):
     assert r.status_code == 200
     assert 'form="bulk-delete"' in r.text
     assert "선택 삭제" in r.text
+
+
+def test_get_on_post_only_urls_redirects(client, session):
+    _reg(client, "boss@x.com"); _reg(client, "a@x.com")
+    _login(client, "boss@x.com")
+    (a,) = _ids(session, "a@x.com")
+    for url in ("/users/bulk-delete", f"/users/{a}/delete", f"/users/{a}/toggle-admin"):
+        r = client.get(url, follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"] == "/users", url
+    # GET 으로는 아무것도 안 바뀜
+    from app.auth import find_user_by_email
+    session.expire_all()
+    u = find_user_by_email(session, "a@x.com")
+    assert u is not None and not u.is_admin
