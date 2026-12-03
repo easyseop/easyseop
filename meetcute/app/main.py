@@ -51,10 +51,12 @@ async def lifespan(app: FastAPI):
     reminder_task = asyncio.create_task(reminder_loop())
     bot_task = asyncio.create_task(bot_poll_loop())
     url_task = asyncio.create_task(url_watcher_loop())
+    from .disk_watch import disk_watch_loop
+    disk_task = asyncio.create_task(disk_watch_loop())
     try:
         yield
     finally:
-        for t in (reminder_task, bot_task, url_task):
+        for t in (reminder_task, bot_task, url_task, disk_task):
             t.cancel()
             try:
                 await t
