@@ -75,6 +75,62 @@ app.add_middleware(
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 
+def _server_diagnostics() -> str:
+    """DB 쓰기 실패 원인 추적용 — 디스크/권한/열린 파일 수. 실패해도 조용히."""
+    import os
+    import shutil
+    from .config import DATA_DIR
+
+    lines: list[str] = []
+
+    def _try(label, fn):
+        try:
+            lines.append(f"{label}: {fn()}")
+        except Exception as e:  # noqa: BLE001
+            lines.append(f"{label}: 확인 실패 ({e})")
+
+    def _disk():
+        u = shutil.disk_usage(DATA_DIR)
+        return f"남은 공간 {u.free / 1024**3:.2f} GB / 전체 {u.total / 1024**3:.0f} GB"
+
+    def _dir_w():
+        return "OK" if os.access(DATA_DIR, os.W_OK) else "❌ 쓰기 불가"
+
+    db = DATA_DIR / "meetcute.db"
+
+    def _db_w():
+        if not db.exists():
+            return "파일 없음"
+        st = db.stat()
+        mine = "본인 소유" if st.st_uid == os.getuid() else f"❌ 다른 소유자(uid={st.st_uid})"
+        w = "쓰기 OK" if os.access(db, os.W_OK) else "❌ 쓰기 불가"
+        return f"{w}, {mine}, {st.st_size / 1024**2:.1f} MB"
+
+    def _side():
+        names = [p.name for p in DATA_DIR.iterdir() if p.name.startswith("meetcute.db")]
+        return ", ".join(sorted(names)) or "-"
+
+    def _fds():
+        import resource
+        soft, _hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+        fd_dir = "/dev/fd" if os.path.isdir("/dev/fd") else f"/proc/{os.getpid()}/fd"
+        return f"{len(os.listdir(fd_dir))} 개 (한도 {soft})"
+
+    def _probe():
+        t = DATA_DIR / ".write_probe"
+        t.write_text("ok")
+        t.unlink()
+        return "OK"
+
+    _try("디스크", _disk)
+    _try("data 폴더", _dir_w)
+    _try("DB 파일", _db_w)
+    _try("DB 관련 파일", _side)
+    _try("data 폴더에 새 파일 만들기", _probe)
+    _try("열린 파일 수", _fds)
+    return "\n".join(lines)
+
+
 @app.exception_handler(Exception)
 async def _owner_error_page(request: Request, exc: Exception):
     """500 에러 시 책임자(is_owner)에게만 에러 원인을 화면에 보여줌.
@@ -106,6 +162,7 @@ async def _owner_error_page(request: Request, exc: Exception):
         return PlainTextResponse("", status_code=500, headers={"HX-Redirect": str(request.url)})
 
     tb_text = "".join(_tb.format_exception(type(exc), exc, exc.__traceback__))
+    diag = _html.escape(_server_diagnostics())
     last = f"{type(exc).__name__}: {exc}"
     body = f"""<!doctype html><html lang="ko"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -116,6 +173,8 @@ async def _owner_error_page(request: Request, exc: Exception):
 <p style="font-size:13px;color:#555">주소: {_html.escape(request.url.path)}</p>
 <div style="background:#fff1f2;border:1px solid #fecdd3;border-radius:8px;padding:10px;font-size:14px;word-break:break-all">
 <b>{_html.escape(last)}</b></div>
+<h2 style="font-size:15px;margin-top:14px">🩺 서버 상태</h2>
+<pre style="font-size:12px;white-space:pre-wrap;word-break:break-all;background:#eff6ff;padding:10px;border-radius:8px">{diag}</pre>
 <pre style="font-size:11px;white-space:pre-wrap;word-break:break-all;background:#f5f5f5;padding:10px;border-radius:8px">{_html.escape(tb_text[-6000:])}</pre>
 <p><a href="/">← 홈으로</a></p></body></html>"""
     return HTMLResponse(body, status_code=500)

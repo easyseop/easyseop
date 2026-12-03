@@ -1,3 +1,4 @@
+import logging
 import shutil
 import uuid
 from datetime import datetime
@@ -508,10 +509,15 @@ def person_detail(
     # updated_at 은 안 건드림 → 방치 리마인더에 영향 X.
     if (AUTH_ENABLED and current_user and current_user.id
             and person.owner_user_id != current_user.id):
-        person.view_count = (person.view_count or 0) + 1
-        session.add(person)
-        session.commit()
-        session.refresh(person)
+        # 조회수는 부가 기능 — 저장 실패(DB 잠김/디스크 문제 등)해도 상세는 보여줌
+        try:
+            person.view_count = (person.view_count or 0) + 1
+            session.add(person)
+            session.commit()
+            session.refresh(person)
+        except Exception as e:  # noqa: BLE001
+            session.rollback()
+            logging.getLogger("meetcute").warning(f"view_count 저장 실패 (person={person_id}): {e}")
 
     photos = sorted(person.photos, key=lambda p: p.order)
     encs = encounters_for_person(session, person.id)
