@@ -73,6 +73,52 @@ app.add_middleware(
 # 응답 gzip 압축 (1KB 이상). Tailwind class 가 매우 반복적이라 HTML 페이지가
 # 보통 5~10배 줄어듦 — 탭 이동 시 HTML 전송 시간이 가장 큰 병목이었음.
 app.add_middleware(GZipMiddleware, minimum_size=1000)
+
+
+@app.exception_handler(Exception)
+async def _owner_error_page(request: Request, exc: Exception):
+    """500 에러 시 책임자(is_owner)에게만 에러 원인을 화면에 보여줌.
+
+    서버 터미널을 못 볼 때(외부에서 폰/노트북으로 접속) 원인 파악용.
+    다른 사람에겐 기존과 같은 'Internal Server Error' 만 보임.
+    (예외는 이 핸들러 후에도 다시 올라가서 서버 로그에도 그대로 찍힘)
+    """
+    import html as _html
+    import traceback as _tb
+
+    from fastapi.responses import PlainTextResponse
+    from .database import engine
+
+    is_owner = not AUTH_ENABLED  # 인증 OFF = 로컬 전용 → 본인
+    try:
+        uid = (request.scope.get("session") or {}).get("user_id")
+        if AUTH_ENABLED and uid:
+            with Session(engine) as s:
+                u = s.get(User, uid)
+                is_owner = bool(u and u.is_owner)
+    except Exception:
+        pass
+    if not is_owner:
+        return PlainTextResponse("Internal Server Error", status_code=500)
+
+    # hx-boost 로 이동한 경우 htmx 가 500 응답을 화면에 안 그림 → 전체 페이지로 다시 열게 함
+    if request.headers.get("HX-Request"):
+        return PlainTextResponse("", status_code=500, headers={"HX-Redirect": str(request.url)})
+
+    tb_text = "".join(_tb.format_exception(type(exc), exc, exc.__traceback__))
+    last = f"{type(exc).__name__}: {exc}"
+    body = f"""<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>서버 에러 · meetcute</title></head>
+<body style="font-family:-apple-system,sans-serif;margin:16px;background:#fff;color:#111">
+<h1 style="font-size:18px">⚠️ 서버 에러 (책임자에게만 보이는 화면)</h1>
+<p style="font-size:14px">이 화면을 <b>캡처해서</b> 개발 담당에게 보내 주세요.</p>
+<p style="font-size:13px;color:#555">주소: {_html.escape(request.url.path)}</p>
+<div style="background:#fff1f2;border:1px solid #fecdd3;border-radius:8px;padding:10px;font-size:14px;word-break:break-all">
+<b>{_html.escape(last)}</b></div>
+<pre style="font-size:11px;white-space:pre-wrap;word-break:break-all;background:#f5f5f5;padding:10px;border-radius:8px">{_html.escape(tb_text[-6000:])}</pre>
+<p><a href="/">← 홈으로</a></p></body></html>"""
+    return HTMLResponse(body, status_code=500)
 _STATIC_DIR = _Path(__file__).resolve().parent / "static"
 if _STATIC_DIR.is_dir():
     app.mount("/static", StaticFiles(directory=str(_STATIC_DIR)), name="static")

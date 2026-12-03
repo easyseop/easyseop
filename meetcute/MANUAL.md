@@ -249,6 +249,7 @@ MEETCUTE_AUTH=on uvicorn app.main:app --reload
   - 미설정 시 dev 기본값을 쓰며, 콘솔에 경고 출력됨
 - 외부 노출 중이면 `.env` 에 **`MEETCUTE_PUBLIC=on`** — 세션 쿠키가 HTTPS 전용으로 바뀜
 - CSRF 토큰은 아직 없음 (쿠키 `same_site=lax` 로 교차 사이트 POST 는 대부분 차단됨)
+- **서버 에러(500) 원인 보기** — 책임자 계정으로 로그인한 상태에서 에러가 나면, 화면에 에러 종류·위치가 그대로 표시됨. 터미널 없이 폰/노트북 캡처만으로 원인 파악 가능. 다른 마담뚜·비로그인 사용자에겐 기존처럼 `Internal Server Error` 만 보임.
 
 ### 0.6 개인정보 보호 (암호화) 🔐
 
