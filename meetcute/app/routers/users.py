@@ -95,6 +95,41 @@ def reset_password(
     )
 
 
+@router.post("/bulk-delete")
+def bulk_delete_users(
+    user_ids: list[int] = Form(default=[]),
+    current_user: User = Depends(require_owner),
+    session: Session = Depends(get_session),
+):
+    """체크한 여러 유저 한 번에 삭제. 단건 삭제와 같은 규칙:
+    자기 자신 제외, 삭제 후 마담뚜가 0명이 되면 전체 거부."""
+    ids = {i for i in user_ids if i != current_user.id}
+    if not ids:
+        return RedirectResponse("/users", status_code=303)
+    targets = session.exec(select(User).where(User.id.in_(list(ids)))).all()
+    if not targets:
+        return RedirectResponse("/users", status_code=303)
+
+    admin_count = len(
+        session.exec(select(User).where(User.is_admin == True)).all()  # noqa: E712
+    )
+    removing_admins = sum(1 for t in targets if t.is_admin)
+    if admin_count - removing_admins < 1:
+        raise HTTPException(400, "마담뚜가 한 명도 안 남게 되어 삭제할 수 없습니다")
+
+    names = [t.display_name for t in targets]
+    for t in targets:
+        tid = t.id
+        session.delete(t)
+        log_activity(
+            session, current_user, "user.delete",
+            target_type="user", target_id=tid,
+            summary=f"{t.display_name} 삭제 (일괄)",
+        )
+    session.commit()
+    return RedirectResponse("/users", status_code=303)
+
+
 @router.post("/{user_id}/delete")
 def delete_user(
     user_id: int,

@@ -12,10 +12,29 @@
     가입 직후에는 권한이 없으므로, 여기서 <strong>마담뚜로 승격</strong>해줘야 매물 기능을 쓸 수 있어요.
   </div>
 
+  {# ── 일괄 삭제: 체크박스들은 form="bulk-delete" 로 이 폼에 연결 (행 안 폼과 중첩 X) ── #}
+  <form id="bulk-delete" method="post" action="/users/bulk-delete"
+        onsubmit="return mcBulkConfirm()"
+        class="flex items-center justify-between gap-2 bg-white border border-neutral-200 rounded-xl px-3 py-2 sticky top-2 z-10">
+    <label class="flex items-center gap-2 text-sm text-neutral-600">
+      <input type="checkbox" id="mc-bulk-all" class="w-4 h-4 accent-pink-600" onchange="mcBulkAll(this.checked)">
+      전체 선택
+    </label>
+    <button id="mc-bulk-btn" disabled
+            class="text-xs px-3 py-2 border border-red-300 text-red-600 rounded-lg hover:bg-red-50 disabled:opacity-40 disabled:cursor-not-allowed">
+      🗑 선택 삭제 (<span id="mc-bulk-count">0</span>명)
+    </button>
+  </form>
+
   <ul class="space-y-2 sm:hidden">
     {% for u in users %}
     <li class="bg-white border border-neutral-200 rounded-xl p-3 space-y-2">
       <div class="flex items-start justify-between gap-2">
+        {% if u.id != current_user.id %}
+        <input type="checkbox" name="user_ids" value="{{ u.id }}" form="bulk-delete"
+               data-name="{{ u.display_name }}"
+               class="mc-bulk w-5 h-5 mt-0.5 accent-pink-600 shrink-0" onchange="mcBulkSync(this)">
+        {% else %}<span class="w-5 shrink-0"></span>{% endif %}
         <div class="min-w-0 flex-1">
           <div class="text-sm font-medium truncate">
             {{ u.display_name }}
@@ -60,6 +79,7 @@
     <table class="w-full text-sm">
       <thead class="bg-neutral-50 text-neutral-500 text-xs">
         <tr>
+          <th class="py-2 pl-3 w-8"></th>
           <th class="text-left py-2 px-3">닉네임</th>
           <th class="text-left py-2 px-3">이메일</th>
           <th class="text-left py-2 px-3">권한</th>
@@ -73,6 +93,13 @@
       <tbody class="divide-y divide-neutral-100">
         {% for u in users %}
         <tr class="hover:bg-neutral-50">
+          <td class="py-2 pl-3">
+            {% if u.id != current_user.id %}
+            <input type="checkbox" name="user_ids" value="{{ u.id }}" form="bulk-delete"
+                   data-name="{{ u.display_name }}"
+                   class="mc-bulk w-4 h-4 accent-pink-600" onchange="mcBulkSync(this)">
+            {% endif %}
+          </td>
           <td class="py-2 px-3 font-medium">
             {{ u.display_name }}
             {% if u.id == current_user.id %}
@@ -125,4 +152,33 @@
     </table>
   </div>
 </div>
+<script>
+  // 모바일 리스트/PC 테이블에 같은 유저 체크박스가 2개씩 있음 → 서로 동기화
+  function mcBulkBoxes() { return Array.from(document.querySelectorAll('input.mc-bulk')); }
+  function mcBulkSelected() {
+    const m = new Map();
+    mcBulkBoxes().forEach(b => { if (b.checked) m.set(b.value, b.dataset.name); });
+    return m;
+  }
+  function mcBulkRefresh() {
+    const n = mcBulkSelected().size;
+    document.getElementById('mc-bulk-count').textContent = n;
+    document.getElementById('mc-bulk-btn').disabled = n === 0;
+    const all = mcBulkBoxes();
+    document.getElementById('mc-bulk-all').checked = all.length > 0 && all.every(b => b.checked);
+  }
+  function mcBulkSync(el) {
+    mcBulkBoxes().forEach(b => { if (b.value === el.value) b.checked = el.checked; });
+    mcBulkRefresh();
+  }
+  function mcBulkAll(on) { mcBulkBoxes().forEach(b => b.checked = on); mcBulkRefresh(); }
+  function mcBulkConfirm() {
+    // 같은 유저 값이 2번 전송돼도 서버에서 중복 제거함
+    const sel = mcBulkSelected();
+    if (sel.size === 0) return false;
+    const names = Array.from(sel.values()).join(', ');
+    return confirm(`${sel.size}명 삭제: ${names}\n\n정말 삭제? 되돌릴 수 없습니다.`);
+  }
+  mcBulkRefresh();
+</script>
 {% endblock %}
