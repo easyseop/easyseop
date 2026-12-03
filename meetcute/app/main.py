@@ -131,53 +131,129 @@ def _server_diagnostics() -> str:
     return "\n".join(lines)
 
 
+_ERROR_ALERT_LAST: dict[str, float] = {}
+_ERROR_ALERT_COOLDOWN = 600  # 같은 (주소, 에러종류) 텔레그램 알림은 10분에 1번
+
+
+def _safe_error_summary(exc: Exception) -> str:
+    """SQL 파라미터(이메일·비번 해시 등)는 빼고 에러 요약만."""
+    orig = getattr(exc, "orig", None)
+    if orig is not None:
+        out = f"{type(orig).__name__}: {orig}"
+        stmt = str(getattr(exc, "statement", "") or "")
+        if stmt:
+            out += f" [SQL: {stmt[:150]}]"
+    else:
+        out = f"{type(exc).__name__}: {exc}"
+    return out[:500]
+
+
+def _alert_owners_of_error(path: str, who: str, summary: str, diag: str) -> None:
+    """누가 어디서 500 을 만나든 책임자에게 텔레그램. 실패는 조용히."""
+    import html as _html
+    import time
+
+    key = f"{path}|{summary[:80]}"
+    now = time.time()
+    if now - _ERROR_ALERT_LAST.get(key, 0) < _ERROR_ALERT_COOLDOWN:
+        return
+    _ERROR_ALERT_LAST[key] = now
+    try:
+        from .database import engine
+        from .notifications import send_telegram, telegram_enabled
+        if not telegram_enabled():
+            return
+        with Session(engine) as s:
+            chats = [
+                u.telegram_chat_id for u in s.exec(
+                    select(User).where(User.is_owner == True)  # noqa: E712
+                ).all() if u.telegram_chat_id
+            ]
+        msg = (
+            "⚠️ <b>서버 에러 발생</b>\n\n"
+            f"<b>주소:</b> {_html.escape(path)}\n"
+            f"<b>사용자:</b> {_html.escape(who)}\n"
+            f"<b>에러:</b> {_html.escape(summary)}\n\n"
+            f"<b>🩺 서버 상태</b>\n{_html.escape(diag)}"
+        )
+        for c in chats:
+            send_telegram(c, msg)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 @app.exception_handler(Exception)
 async def _owner_error_page(request: Request, exc: Exception):
-    """500 에러 시 책임자(is_owner)에게만 에러 원인을 화면에 보여줌.
+    """500 에러 처리.
 
-    서버 터미널을 못 볼 때(외부에서 폰/노트북으로 접속) 원인 파악용.
-    다른 사람에겐 기존과 같은 'Internal Server Error' 만 보임.
+    - 책임자: 화면에 에러 원인 + 서버 상태 (터미널 없이 캡처로 원인 파악)
+    - 그 외: '일시적인 오류' 안내 화면 (원인 정보 없음)
+    - 누가 겪든 책임자에게 텔레그램 알림 (10분 쿨다운) — 가입 실패 등 놓치지 않게
+    - hx-boost 요청은 htmx 가 500 을 화면에 안 그려서 '버튼이 안 먹는' 것처럼 보임
+      → 200 + HX-Retarget 으로 본문을 교체해 에러 화면을 보여줌
     (예외는 이 핸들러 후에도 다시 올라가서 서버 로그에도 그대로 찍힘)
     """
+    import asyncio as _asyncio
     import html as _html
     import traceback as _tb
 
-    from fastapi.responses import PlainTextResponse
     from .database import engine
 
     is_owner = not AUTH_ENABLED  # 인증 OFF = 로컬 전용 → 본인
+    who = "비로그인"
     try:
         uid = (request.scope.get("session") or {}).get("user_id")
         if AUTH_ENABLED and uid:
             with Session(engine) as s:
                 u = s.get(User, uid)
-                is_owner = bool(u and u.is_owner)
-    except Exception:
+                if u:
+                    is_owner = bool(u.is_owner)
+                    role = "책임자" if u.is_owner else ("마담뚜" if u.is_admin else "미승인")
+                    who = f"{u.display_name} ({role})"
+    except Exception:  # noqa: BLE001
         pass
-    if not is_owner:
-        return PlainTextResponse("Internal Server Error", status_code=500)
 
-    # hx-boost 로 이동한 경우 htmx 가 500 응답을 화면에 안 그림 → 전체 페이지로 다시 열게 함
-    if request.headers.get("HX-Request"):
-        return PlainTextResponse("", status_code=500, headers={"HX-Redirect": str(request.url)})
+    summary = _safe_error_summary(exc)
+    try:
+        diag = _server_diagnostics()
+    except Exception as e:  # noqa: BLE001
+        diag = f"확인 실패 ({e})"
+    try:
+        _asyncio.get_running_loop().run_in_executor(
+            None, _alert_owners_of_error, request.url.path, who, summary, diag
+        )
+    except Exception:  # noqa: BLE001
+        pass
 
-    tb_text = "".join(_tb.format_exception(type(exc), exc, exc.__traceback__))
-    diag = _html.escape(_server_diagnostics())
-    last = f"{type(exc).__name__}: {exc}"
-    body = f"""<!doctype html><html lang="ko"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>서버 에러 · meetcute</title></head>
-<body style="font-family:-apple-system,sans-serif;margin:16px;background:#fff;color:#111">
+    box = "font-family:-apple-system,sans-serif;max-width:640px;margin:16px auto;padding:0 16px;color:#111"
+    if is_owner:
+        tb_text = "".join(_tb.format_exception(type(exc), exc, exc.__traceback__))
+        inner = f"""<div style="{box}">
 <h1 style="font-size:18px">⚠️ 서버 에러 (책임자에게만 보이는 화면)</h1>
 <p style="font-size:14px">이 화면을 <b>캡처해서</b> 개발 담당에게 보내 주세요.</p>
 <p style="font-size:13px;color:#555">주소: {_html.escape(request.url.path)}</p>
 <div style="background:#fff1f2;border:1px solid #fecdd3;border-radius:8px;padding:10px;font-size:14px;word-break:break-all">
-<b>{_html.escape(last)}</b></div>
+<b>{_html.escape(summary)}</b></div>
 <h2 style="font-size:15px;margin-top:14px">🩺 서버 상태</h2>
-<pre style="font-size:12px;white-space:pre-wrap;word-break:break-all;background:#eff6ff;padding:10px;border-radius:8px">{diag}</pre>
+<pre style="font-size:12px;white-space:pre-wrap;word-break:break-all;background:#eff6ff;padding:10px;border-radius:8px">{_html.escape(diag)}</pre>
 <pre style="font-size:11px;white-space:pre-wrap;word-break:break-all;background:#f5f5f5;padding:10px;border-radius:8px">{_html.escape(tb_text[-6000:])}</pre>
-<p><a href="/">← 홈으로</a></p></body></html>"""
-    return HTMLResponse(body, status_code=500)
+<p><a href="/">← 홈으로</a></p></div>"""
+    else:
+        inner = f"""<div style="{box};text-align:center">
+<h1 style="font-size:18px;margin-top:40px">😥 일시적인 오류가 발생했어요</h1>
+<p style="font-size:14px;color:#555">잠시 후 다시 시도해 주세요.<br>관리자에게 자동으로 알림이 전달됐어요.</p>
+<p style="margin-top:20px"><a href="javascript:history.back()" style="color:#db2777">← 이전 화면으로</a></p></div>"""
+
+    if request.headers.get("HX-Request"):
+        return HTMLResponse(inner, status_code=200, headers={
+            "HX-Retarget": "body", "HX-Reswap": "innerHTML", "HX-Push-Url": "false",
+        })
+    page = f"""<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>오류 · meetcute</title></head><body style="margin:0;background:#fff">{inner}</body></html>"""
+    return HTMLResponse(page, status_code=500)
+
+
 _STATIC_DIR = _Path(__file__).resolve().parent / "static"
 if _STATIC_DIR.is_dir():
     app.mount("/static", StaticFiles(directory=str(_STATIC_DIR)), name="static")
