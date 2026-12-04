@@ -151,6 +151,9 @@ class Person(SQLModel, table=True):
     last_dormant_reminded_at: Optional[datetime] = Field(sa_type=NaiveDT, default=None)
     # 상세 페이지 조회수 — owner 본인 제외한 다른 마담뚜의 열람 횟수 (관심도 지표).
     view_count: int = Field(default=0, index=True)
+    # 다른 마담뚜(삭제된 계정 포함)에게서 양도받은 매물 표시용 — 목록 '넘어온 매물' 필터/배지
+    transferred_from: str = Field(default="", max_length=128)
+    transferred_at: Optional[datetime] = Field(sa_type=NaiveDT, default=None)
 
     photos: list["Photo"] = Relationship(
         back_populates="person",

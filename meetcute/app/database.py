@@ -66,6 +66,8 @@ def _ensure_columns() -> None:
         ("person", "last_dormant_reminded_at", "DATETIME"),
         ("person", "view_count", "INTEGER NOT NULL DEFAULT 0"),
         ("user", "dormant_reminder_enabled", "BOOLEAN NOT NULL DEFAULT 1"),
+        ("person", "transferred_from", "VARCHAR(128) NOT NULL DEFAULT ''"),
+        ("person", "transferred_at", "DATETIME"),
     ]
     insp = inspect(engine)
     existing_tables = set(insp.get_table_names())

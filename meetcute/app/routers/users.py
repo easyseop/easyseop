@@ -3,11 +3,12 @@ import secrets
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from sqlmodel import Session, select
+from sqlalchemy import func
+from sqlmodel import Session, delete, select
 
 from ..auth import hash_password, require_owner
 from ..database import get_session
-from ..models import User
+from ..models import ActivityLog, Person, PersonAllowedAdmin, User
 from ..services.activity_log import log_activity
 from ..templating import templates
 
@@ -24,8 +25,90 @@ def list_users(
     return templates.TemplateResponse(
         request,
         "users/list.html",
-        {"users": users, "current_user": current_user},
+        {
+            "users": users,
+            "current_user": current_user,
+            "transfer_sources": _transfer_sources(session, users),
+            "transfer_targets": [u for u in users if u.is_admin],
+            "transferred": request.query_params.get("transferred"),
+        },
     )
+
+
+def _deleted_user_name(session: Session, uid: int) -> str:
+    """삭제된 계정의 옛 닉네임 — 활동 로그(actor_display)에서 복원."""
+    row = session.exec(
+        select(ActivityLog.actor_display)
+        .where(ActivityLog.actor_user_id == uid, ActivityLog.actor_display != "")
+        .order_by(ActivityLog.id.desc())
+        .limit(1)
+    ).first()
+    return row or f"#{uid}"
+
+
+def _transfer_sources(session: Session, users: list[User]) -> list[dict]:
+    """매물을 가진 계정 목록 (삭제된 계정 포함) — 양도 '보내는 쪽' 선택지."""
+    rows = session.exec(
+        select(Person.owner_user_id, func.count(Person.id))
+        .where(Person.owner_user_id != None)  # noqa: E711
+        .group_by(Person.owner_user_id)
+    ).all()
+    by_id = {u.id: u for u in users}
+    out = []
+    for uid, cnt in rows:
+        u = by_id.get(uid)
+        if u:
+            out.append({"id": uid, "label": u.display_name, "count": cnt, "deleted": False})
+        else:
+            out.append({"id": uid, "label": _deleted_user_name(session, uid), "count": cnt, "deleted": True})
+    # 삭제된 계정 먼저 (양도가 급한 쪽), 그다음 매물 많은 순
+    out.sort(key=lambda x: (not x["deleted"], -x["count"]))
+    return out
+
+
+def _reassign_persons(session: Session, from_id: int, to_id: int, from_name: str) -> int:
+    from datetime import datetime
+    persons = session.exec(select(Person).where(Person.owner_user_id == from_id)).all()
+    now = datetime.utcnow()
+    for p in persons:
+        p.owner_user_id = to_id
+        p.transferred_from = from_name[:128]
+        p.transferred_at = now
+        session.add(p)
+    return len(persons)
+
+
+def _detach_user(session: Session, user: User, heir: User) -> int:
+    """유저 삭제 직전 정리: 매물은 heir(삭제한 책임자)에게 이관, 비공개 허용목록에서 제거.
+    (SQLite 는 삭제된 id 를 새 가입자에게 재사용할 수 있어 남겨두면 엉뚱한 사람이 넘겨받음)"""
+    n = _reassign_persons(session, user.id, heir.id, user.display_name)
+    session.exec(delete(PersonAllowedAdmin).where(PersonAllowedAdmin.user_id == user.id))
+    return n
+
+
+@router.post("/transfer-persons")
+def transfer_persons(
+    from_owner_id: int = Form(...),
+    to_user_id: int = Form(...),
+    current_user: User = Depends(require_owner),
+    session: Session = Depends(get_session),
+):
+    """한 계정(삭제된 계정 포함)의 매물 전체를 다른 마담뚜에게 양도. 책임자 전용."""
+    if from_owner_id == to_user_id:
+        return RedirectResponse("/users", status_code=303)
+    target = session.get(User, to_user_id)
+    if not target or not target.is_admin:
+        raise HTTPException(400, "받는 사람은 마담뚜여야 합니다 (먼저 승격해 주세요)")
+    src = session.get(User, from_owner_id)
+    src_name = src.display_name if src else _deleted_user_name(session, from_owner_id)
+    n = _reassign_persons(session, from_owner_id, to_user_id, src_name)
+    log_activity(
+        session, current_user, "person.transfer",
+        target_type="user", target_id=to_user_id,
+        summary=f"매물 {n}개 양도: {src_name} → {target.display_name}",
+    )
+    session.commit()
+    return RedirectResponse(f"/users?transferred={n}", status_code=303)
 
 
 @router.post("/{user_id}/toggle-admin")
@@ -96,6 +179,7 @@ def reset_password(
 
 
 @router.get("/bulk-delete")
+@router.get("/transfer-persons")
 @router.get("/{user_id}/delete")
 @router.get("/{user_id}/toggle-admin")
 def _post_only_redirect(current_user: User = Depends(require_owner)):
@@ -125,14 +209,15 @@ def bulk_delete_users(
     if admin_count - removing_admins < 1:
         raise HTTPException(400, "마담뚜가 한 명도 안 남게 되어 삭제할 수 없습니다")
 
-    names = [t.display_name for t in targets]
     for t in targets:
         tid = t.id
+        moved = _detach_user(session, t, current_user)
         session.delete(t)
         log_activity(
             session, current_user, "user.delete",
             target_type="user", target_id=tid,
-            summary=f"{t.display_name} 삭제 (일괄)",
+            summary=f"{t.display_name} 삭제 (일괄)"
+            + (f" (매물 {moved}개 → {current_user.display_name})" if moved else ""),
         )
     session.commit()
     return RedirectResponse("/users", status_code=303)
@@ -157,11 +242,12 @@ def delete_user(
             raise HTTPException(400, "마지막 마담뚜는 삭제할 수 없습니다")
     target_id = target.id
     target_name = target.display_name
+    moved = _detach_user(session, target, current_user)
     session.delete(target)
     log_activity(
         session, current_user, "user.delete",
         target_type="user", target_id=target_id,
-        summary=f"{target_name} 삭제",
+        summary=f"{target_name} 삭제" + (f" (매물 {moved}개 → {current_user.display_name})" if moved else ""),
     )
     session.commit()
     return RedirectResponse("/users", status_code=303)

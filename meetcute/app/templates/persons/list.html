@@ -83,6 +83,14 @@
       <option value="">전체 매물</option>
       <option value="mine" {% if owner == 'mine' %}selected{% endif %}>내 매물</option>
       <option value="unassigned" {% if owner == 'unassigned' %}selected{% endif %}>미지정</option>
+      {% if transferred_sources %}
+      <optgroup label="📦 넘어온 매물 (양도)">
+        <option value="transferred" {% if owner == 'transferred' %}selected{% endif %}>📦 넘어온 매물 전체</option>
+        {% for src in transferred_sources %}
+        <option value="from:{{ src }}" {% if owner == 'from:' ~ src %}selected{% endif %}>📦 {{ src }} 에게서</option>
+        {% endfor %}
+      </optgroup>
+      {% endif %}
       {% set other_admins = admin_list | rejectattr('id', 'equalto', current_user.id) | list if current_user else admin_list %}
       {% if other_admins %}
       <optgroup label="다른 마담뚜 별">
@@ -129,6 +137,7 @@
           {% if p.alias and (not AUTH_ENABLED or _is_mine) %}
           <span class="text-neutral-400">({{ p.alias }})</span>
           {% endif %}
+          {% if p.transferred_from %}<span class="text-amber-600" title="{{ p.transferred_from }} 에게서 넘어온 매물">📦</span>{% endif %}
         </span>
         {% if AUTH_ENABLED and ow %}
           {% if current_user and ow.id == current_user.id %}
@@ -227,6 +236,9 @@
             {% endif %}
           {% else %}
             <div class="text-xs text-neutral-400 mt-1">👤 미지정</div>
+          {% endif %}
+          {% if p.transferred_from %}
+            <div class="text-xs text-amber-700 mt-0.5 truncate">📦 {{ p.transferred_from }} 에게서 넘어옴</div>
           {% endif %}
         {% endif %}
         {% if st %}

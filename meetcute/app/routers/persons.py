@@ -189,9 +189,17 @@ def list_persons(
         allowed_set = _allowed_person_ids_for_user(session, current_user.id)
         persons = [p for p in persons if _can_see_person(p, current_user, allowed_set)]
 
+    # '넘어온 매물' 필터 선택지 — 필터 적용 전(보이는 매물 기준)에 모음
+    transferred_sources = sorted({p.transferred_from for p in persons if p.transferred_from})
+
     # owner 필터 (AUTH=on 일 때만 의미)
     if AUTH_ENABLED and current_user and current_user.id:
-        if owner == "mine":
+        if owner == "transferred":
+            persons = [p for p in persons if p.transferred_from]
+        elif owner and owner.startswith("from:"):
+            src = owner.split(":", 1)[1]
+            persons = [p for p in persons if p.transferred_from == src]
+        elif owner == "mine":
             persons = [p for p in persons if p.owner_user_id == current_user.id]
         elif owner == "others":  # 하위 호환
             persons = [p for p in persons
@@ -321,6 +329,7 @@ def list_persons(
             "owner_map": owner_map,
             "current_user": current_user,
             "admin_list": admin_list,
+            "transferred_sources": transferred_sources,
             "status_label": status_label,
             "status_badge_class": status_badge_class,
             "gender": gender or "",
