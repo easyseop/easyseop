@@ -137,7 +137,7 @@
           {% if p.alias and (not AUTH_ENABLED or _is_mine) %}
           <span class="text-neutral-400">({{ p.alias }})</span>
           {% endif %}
-          {% if p.transferred_from %}<span class="text-amber-600" title="{{ p.transferred_from }} 에게서 넘어온 매물">📦</span>{% endif %}
+          {% if p.transferred_from and current_user and current_user.is_owner %}<span class="text-amber-600" title="{{ p.transferred_from }} 에게서 넘어온 매물">📦</span>{% endif %}
         </span>
         {% if AUTH_ENABLED and ow %}
           {% if current_user and ow.id == current_user.id %}
@@ -237,7 +237,7 @@
           {% else %}
             <div class="text-xs text-neutral-400 mt-1">👤 미지정</div>
           {% endif %}
-          {% if p.transferred_from %}
+          {% if p.transferred_from and current_user and current_user.is_owner %}
             <div class="text-xs text-amber-700 mt-0.5 truncate">📦 {{ p.transferred_from }} 에게서 넘어옴</div>
           {% endif %}
         {% endif %}

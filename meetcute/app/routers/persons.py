@@ -190,10 +190,18 @@ def list_persons(
         persons = [p for p in persons if _can_see_person(p, current_user, allowed_set)]
 
     # '넘어온 매물' 필터 선택지 — 필터 적용 전(보이는 매물 기준)에 모음
-    transferred_sources = sorted({p.transferred_from for p in persons if p.transferred_from})
+    # 양도 정보는 책임자 전용 (다른 마담뚜에겐 필터·배지 모두 숨김)
+    is_owner_view = bool(AUTH_ENABLED and current_user and current_user.is_owner)
+    transferred_sources = (
+        sorted({p.transferred_from for p in persons if p.transferred_from})
+        if is_owner_view else []
+    )
 
     # owner 필터 (AUTH=on 일 때만 의미)
     if AUTH_ENABLED and current_user and current_user.id:
+        if owner in ("transferred",) or (owner or "").startswith("from:"):
+            if not is_owner_view:
+                owner = ""  # 책임자 아니면 무시
         if owner == "transferred":
             persons = [p for p in persons if p.transferred_from]
         elif owner and owner.startswith("from:"):

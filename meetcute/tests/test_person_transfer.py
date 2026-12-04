@@ -127,3 +127,18 @@ def test_bulk_delete_moves_persons(client, session):
     boss = _user(session, "boss@x.com")
     assert session.get(Person, pa.id).owner_user_id == boss.id
     assert session.get(Person, pb.id).owner_user_id == boss.id
+
+
+def test_transferred_info_owner_only(client, session):
+    """양도 필터·배지는 책임자에게만. 다른 마담뚜는 필터 무시 + 배지 X."""
+    old_id, old_name, new = _orphan_setup(client, session)
+    client.post("/users/transfer-persons", data={"from_owner_id": old_id, "to_user_id": new.id})
+    _mk(session, "F-050", new.id)  # 넘어온 거 아님
+    _login(client, "new@x.com")    # 받은 사람이지만 책임자 아님
+    r = client.get("/persons?view=card")
+    assert "넘어온 매물" not in r.text and "넘어옴" not in r.text and "📦" not in r.text
+    r = client.get("/persons?view=card&owner=transferred")
+    assert "F-050" in r.text  # 필터 무시 → 전체 보임
+    _login(client, "boss@x.com")
+    r = client.get("/persons?view=card")
+    assert "넘어온 매물 전체" in r.text and f"{old_name} 에게서 넘어옴" in r.text
