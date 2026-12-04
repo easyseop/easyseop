@@ -31,9 +31,33 @@ CHECK_SECONDS = 10 * 60
 WARN_COOLDOWN = 6 * 60 * 60
 CRITICAL_COOLDOWN = 60 * 60
 
-# 프로세스 메모리 상태 (재시작 시 초기화 — 재시작 직후 1번 더 알림 오는 건 OK)
-# level 은 '마지막으로 실제 발송한' 레벨 → 못 보낸 경고는 다음 확인 때 바로 재시도
-_state: dict = {"level": "ok", "last_sent": 0.0}
+# level 은 '마지막으로 실제 발송한' 레벨 → 못 보낸 경고는 다음 확인 때 바로 재시도.
+# 서버 재시작(코드 업데이트 리로드)마다 알림이 다시 가지 않도록 작은 파일에도 저장.
+# 파일 쓰기가 실패해도(디스크 꽉 참) 메모리 상태로 계속 동작.
+_STATE_FILE = DATA_DIR / ".disk_alert_state.json"
+_state: dict = {"level": "ok", "last_sent": 0.0, "loaded": False}
+
+
+def _load_state() -> None:
+    if _state.get("loaded"):
+        return
+    _state["loaded"] = True
+    try:
+        import json
+        d = json.loads(_STATE_FILE.read_text())
+        if d.get("level") in ("ok", "warn", "critical"):
+            _state["level"] = d["level"]
+            _state["last_sent"] = float(d.get("last_sent", 0))
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _save_state() -> None:
+    try:
+        import json
+        _STATE_FILE.write_text(json.dumps({"level": _state["level"], "last_sent": _state["last_sent"]}))
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def free_gb(path=DATA_DIR) -> tuple[float, float]:
@@ -83,6 +107,7 @@ def check_disk_and_alert(now: Optional[float] = None, send=None, chat_ids=None) 
     """한 번 확인. 알림을 보냈으면 보낸 레벨('warn'/'critical'/'ok'), 아니면 None.
     send/chat_ids 는 테스트 주입용."""
     now = time.time() if now is None else now
+    _load_state()
     free, total = free_gb()
     level = _level(free)
     prev = _state["level"]  # 마지막으로 '실제 알림을 보낸' 레벨
@@ -115,6 +140,7 @@ def check_disk_and_alert(now: Optional[float] = None, send=None, chat_ids=None) 
             pass
     _state["level"] = level
     _state["last_sent"] = now
+    _save_state()
     logger.warning(f"disk alert sent: level={level} free={free:.2f}GB")
     return level
 

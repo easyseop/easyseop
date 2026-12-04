@@ -2,10 +2,16 @@
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def _state_file(tmp_path, monkeypatch):
+    from app import disk_watch
+    monkeypatch.setattr(disk_watch, "_STATE_FILE", tmp_path / "state.json")
+    disk_watch._state.update(level="ok", last_sent=0.0, loaded=False)
+
+
 @pytest.fixture
 def dw(monkeypatch):
     from app import disk_watch
-    disk_watch._state.update(level="ok", last_sent=0.0)
     free = {"gb": 50.0}
     monkeypatch.setattr(disk_watch, "free_gb", lambda path=None: (free["gb"], 245.0))
     sent = []
@@ -53,9 +59,20 @@ def test_recovery_message_once(dw):
 
 def test_no_owner_chat_ids_retries_later(monkeypatch):
     from app import disk_watch
-    disk_watch._state.update(level="ok", last_sent=0.0)
     monkeypatch.setattr(disk_watch, "free_gb", lambda path=None: (2.0, 245.0))
     sent = []
     assert disk_watch.check_disk_and_alert(now=1000, send=lambda c, t: sent.append(c), chat_ids=[]) is None
     # 텔레그램 등록 후엔 쿨다운 무관하게 발송됨 (이전에 실제로 못 보냈으니)
     assert disk_watch.check_disk_and_alert(now=1600, send=lambda c, t: sent.append(c), chat_ids=["111"]) == "warn"
+
+
+def test_restart_does_not_resend_within_cooldown(dw):
+    """서버 재시작(메모리 초기화) 후에도 쿨다운 유지 — 코드 업데이트마다 알림 X."""
+    from app import disk_watch
+    free, sent, run = dw
+    free["gb"] = 4.1
+    assert run(1000) == "warn"
+    disk_watch._state.update(level="ok", last_sent=0.0, loaded=False)  # 재시작 흉내
+    assert run(1000 + 600) is None
+    assert run(1000 + 6 * 3600) == "warn"
+    assert len(sent) == 2
