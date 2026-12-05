@@ -485,7 +485,10 @@
       else if (cur && s.key === 'func' && didWork(state, task, cur.author_id)) why = '결과를 남긴 사람이 이 업무를 맡게 되어 이 결과는 효력이 없습니다. 맡지 않은 사람이 다시 남겨야 합니다.';
       if (why) { prev = cur; cur = null; }
       // 같은 구현에 다른 사람이 남긴 실패가 있는 채로 통과가 나왔으면, 그 사실을 통과 옆에 보인다(구현을 고치지 않고 다시 검증받은 경우).
-      const overFail = cur && s.key !== 'impl' && cur.outcome === 'pass' ? mine.find((r) => r !== cur && r.outcome === 'fail' && r.criteria_version === cur.criteria_version && r.author_id !== cur.author_id && state.records.indexOf(r) > lastImpl && state.records.indexOf(r) < state.records.indexOf(cur)) : null;
+      // 검수 업무에는 구현 보고가 없어 보완 여부를 알 수 없으므로 따지지 않는다. 실패를 남긴 사람이 스스로 통과로 고쳐 남겼으면 그 실패는 거둔 것이다.
+      const sameRound = (r) => r !== cur && r.criteria_version === cur.criteria_version && state.records.indexOf(r) > lastImpl && state.records.indexOf(r) < state.records.indexOf(cur);
+      const overFail = cur && task.track !== 'check' && s.key !== 'impl' && cur.outcome === 'pass'
+        ? mine.find((r) => sameRound(r) && r.outcome === 'fail' && r.author_id !== cur.author_id && mine.find((x) => sameRound(x) && x.author_id === r.author_id) === r) : null;
       const st = cur ? cur.outcome : why ? 'redo' : 'none';
       const redoText = task.track === 'check' ? '재검수 필요' : '재검증 필요';
       const asked = s.key === (task.review_stage || 'func') && st !== 'pass' && task.handoff_kind === 'review' && task.next_owner_id && task.next_owner_id !== task.assignee_id && task.status !== 'done';
@@ -613,14 +616,30 @@
     fresh.forEach((c) => {
       const t = state.tasks[c.task_id], fr = findReq(state, t.requirement_id);
       let g = byReq.find((x) => x.requirement.id === fr.req.id);
-      if (!g) { g = { project: { id: fr.project.id, name: fr.project.name }, requirement: { id: fr.req.id, title: fr.req.title, status: reqStatus(state, fr.req) }, count: 0, at: c.at, headline: '', top: 0, changes: [] }; byReq.push(g); }
-      g.count += 1; g.changes.push(chView(c));
+      if (!g) { g = { project: { id: fr.project.id, name: fr.project.name }, requirement: { id: fr.req.id, title: fr.req.title, status: reqStatus(state, fr.req) }, count: 0, at: c.at, headline: '', top: 0, calm: '', calmTop: 0, toMe: '', tasks: [], changes: [] }; byReq.push(g); }
+      g.count += 1; g.changes.push(chView(c)); if (!g.tasks.includes(t)) g.tasks.push(t);
       const segs = c.text.split(/\. /);
-      segs.forEach((seg) => { let w = weigh(seg); if (later.has(c.task_id) && [2, 3, 5].includes(w) && !/막힘|확인 안 됨/.test(seg)) w = 1; if (w > g.top) { g.top = w; g.headline = brief(seg); } });
+      segs.forEach((seg) => { let w = weigh(seg); if (later.has(c.task_id) && [2, 3, 5].includes(w) && !/막힘|확인 안 됨/.test(seg)) w = 1; if (w > g.top) { g.top = w; g.headline = brief(seg); }
+        if (w === 6 && !g.toMe) g.toMe = brief(seg);
+        const cw = w >= 5 ? 1 : w; if (cw > g.calmTop) { g.calmTop = cw; g.calm = brief(seg); } });
       if (segs.some((seg) => moved.test(seg))) later.add(c.task_id); // fresh는 최근 것부터이므로 같은 무게면 먼저 본 것이 남는다
     });
     // 묶음의 갈래: 나에게 온 것(me) > 이상(issue: 실패·재검증 필요·막힘·확인 안 됨) > 그 밖(other). 나에게 온 것과 이상을 먼저 놓는다.
-    byReq.forEach((g) => { g.level = g.top >= 6 ? 'me' : g.top === 5 ? 'issue' : 'other'; delete g.top; });
+    // 갈래는 변경 글만으로 정하지 않는다. 지금도 그런지를 업무의 현재 상태에서 확인한다:
+    // 나에게 온 변경이 있어도 지금 내 차례가 아니면 '나에게 온 것'이 아니고, 실패·막힘 변경이 있어도 지금 풀려 있으면 '이상'이 아니다.
+    byReq.forEach((g) => {
+      const mineNow = g.tasks.some((t) => t.status !== 'done' && (t.next_owner_id === uid || (t.decision && !t.decision.chosen && t.decision.owner_id === uid)));
+      let trouble = '';
+      g.tasks.forEach((t) => {
+        if (trouble) return;
+        const bad = stagesOf(state, t).find((s) => s.state === 'fail' || s.state === 'redo');
+        if (bad) trouble = `${bad.label} ${bad.text}`; else if (t.status === 'blocked') trouble = t.decision && !t.decision.chosen ? `막힘 · ${nameOf(state, t.decision.owner_id) === nameOf(state, uid) ? '나' : nameOf(state, t.decision.owner_id) + ' 님'}의 결정 대기` : '막힘';
+      });
+      if (g.toMe && mineNow) { g.level = 'me'; g.headline = g.toMe; }
+      else if (g.top >= 5 && trouble) { g.level = 'issue'; g.headline = trouble; }
+      else { g.level = 'other'; g.headline = g.calm; }
+      ['top', 'calm', 'calmTop', 'toMe', 'tasks'].forEach((k) => delete g[k]);
+    });
     const lv = { me: 0, issue: 1, other: 2 };
     byReq.sort((a, b) => lv[a.level] - lv[b.level] || (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
     const since = {

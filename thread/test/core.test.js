@@ -885,7 +885,6 @@ test('같은 구현에 남은 실패를 다른 사람의 통과로 덮으면 통
 
 test('변경 요약의 대표 줄은 뒤에 온 변경으로 사실이 아니게 된 결과를 내세우지 않는다', () => {
   const s = mk(), who = s.tasks.t6.assignee_id;
-  send(s, 'u_me', 'POST', 'seen', {}, 'z');
   const i1 = send(s, who, 'POST', 'tasks/t6/records', { kind: 'impl', body: '구현', criteria_version: 1 }, 'a').body.saved.record_id;
   send(s, 'u_jisu1', 'POST', 'tasks/t6/records', { kind: 'func', outcome: 'pass', body: '됨', evidence: 'x', criteria_version: 1, seen_impl: i1 }, 'b');
   const rid = s.tasks.t6.requirement_id;
@@ -894,4 +893,18 @@ test('변경 요약의 대표 줄은 뒤에 온 변경으로 사실이 아니게
   const t = get(s, who, 'tasks/t6').body.task;
   assert.equal(send(s, who, 'PATCH', 'tasks/t6', { rev: t.rev, fields: { done_criteria: ['새 조건'] } }, 'c').status, 200);
   assert.doesNotMatch(head().headline, /통과/);
+});
+
+test('변경 요약의 갈래는 지금 상태를 따른다: 끝난 결정 요청은 나에게 온 것이 아니고, 풀린 막힘은 이상이 아니다', () => {
+  const s = mk();
+  const t5 = s.tasks.t5, rid = t5.requirement_id;
+  const grp = (u) => get(s, u, 'home').body.since.requirements.find((g) => g.requirement.id === rid);
+  assert.equal(t5.decision.owner_id, 'u_me');
+  send(s, 'ai_claude', 'POST', 'tasks/t5/records', { kind: 'note', body: '메모', rev: t5.rev }, 'a');
+  const d = get(s, 'u_me', 'tasks/t5').body.task;
+  assert.equal(grp('u_dev').level, 'issue'); // 결정 전: 막힘
+  const r = send(s, 'u_me', 'POST', 'tasks/t5/decision', { option: 'a', rev: d.rev }, 'b');
+  assert.equal(r.status, 200);
+  const g = grp('u_dev');
+  assert.notEqual(g.level, 'issue'); assert.doesNotMatch(g.headline, /막힘|결정 요청/);
 });
