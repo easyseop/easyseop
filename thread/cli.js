@@ -277,7 +277,7 @@ function proofLine(x) {
   const p = x.proof || {}, parts = [];
   if (p.commit) parts.push(`코드 변경 번호 ${p.commit.slice(0, 10)}${p.dirty ? '(커밋되지 않은 변경 포함)' : ''}`);
   // 효력을 잃은 기록의 대조는 그 기록이 남겨질 때의 구현 보고가 기준이다.
-  const then = x.void ? '당시 ' : '';
+  const then = x.void || x.is_current_criteria === false ? '당시 ' : '';
   if (x.against) parts.push(x.against.mismatch ? `${then}구현 보고(${x.against.impl_commit.slice(0, 10)})와 다름` : x.against.dirty ? `${then}구현 보고와 번호는 같으나 커밋되지 않은 변경이 섞여 있음` : `${then}구현 보고와 같음`);
   if (p.test_total != null) parts.push(`시험 ${p.test_total}건 중 ${p.test_passed}건 통과`);
   if (p.basis) parts.push(p.basis);
@@ -318,7 +318,7 @@ const CMD = {
     if (t.materials.length) { console.log('자료:'); t.materials.forEach((m) => console.log(`  - [${m.kind}] ${m.title}: ${m.summary}`)); }
     console.log(`지정할 수 있는 사람: ${t.members.map((u) => `${u.name}(${u.team})`).join(', ')}`);
     console.log('최근 기록:');
-    t.records.slice(0, 5).forEach((r) => console.log(`  - [${r.kind_label}${r.outcome && r.kind !== 'impl' ? ' ' + (r.outcome === 'pass' ? '통과' : '실패') : ''}${r.void ? ' · 효력 없음' : ''}] ${r.body.split('\n')[0]} — ${who(r.author)}${proofLine(r) ? `\n      근거: ${proofLine(r)}` : ''}`));
+    t.records.slice(0, 5).forEach((r) => console.log(`  - [${r.kind_label}${r.outcome && r.kind !== 'impl' ? ' ' + (r.outcome === 'pass' ? '통과' : '실패') : ''}${r.void ? ' · 효력 없음' : r.is_stage && r.is_current_criteria === false ? ` · 종전 기준 ${r.criteria_version}차` : ''}] ${r.kind === 'edit' ? r.body.split('\n').join(' / ') : r.body.split('\n')[0]} — ${who(r.author)}${proofLine(r) ? `\n      근거: ${proofLine(r)}` : ''}`));
   },
   async changes() {
     const h = await api('GET', 'home'), sc = h.since;

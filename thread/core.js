@@ -758,7 +758,8 @@
       proof = Object.assign(proof || { commit: null, test_passed: null, test_total: null }, { test_cmd: cmd, test_exit: ex });
     }
     if (pin.dirty != null && pin.dirty !== true && pin.dirty !== false) return err(422, '근거 형식이 올바르지 않습니다.');
-    if (pin.dirty === true && proof && proof.commit) proof.dirty = true;
+    if (pin.dirty === true && !commit) return err(422, '커밋되지 않은 변경이 있었다는 표시는 코드 변경 번호와 함께 적어 주세요.');
+    if (pin.dirty === true) proof.dirty = true;
     // 코드 변경 번호나 시험 건수만으로는 무엇을 확인했는지 알 수 없다. 검증 결과에는 확인한 근거를 글로 적는다.
     if (['func', 'field'].includes(kind) && !evidence) return err(422, '검증 결과에는 확인한 근거를 적어 주세요.');
     // 검증·배포 결과는 기록하는 사람이 본 구현 보고에 대해서만 남긴다. 그 사이 구현이 다시 보고됐으면 받지 않는다.

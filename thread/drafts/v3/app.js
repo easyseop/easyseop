@@ -144,7 +144,7 @@
       }
       S.flash = {
         type: 'ok', title: '반영되었습니다', changes: ch,
-        lines: [ch && ch.length ? null : out.saved && out.saved.summary, out.replayed ? '끊겼던 저장이 이미 반영되어 있었습니다. 두 번 저장되지 않았습니다.' : null].filter(Boolean),
+        lines: [ch && ch.length ? null : out.saved && out.saved.summary, ch && ch.length && out.saved && out.saved.notice ? out.saved.notice : null, out.replayed ? '끊겼던 저장이 이미 반영되어 있었습니다. 두 번 저장되지 않았습니다.' : null].filter(Boolean),
       };
       if (location.hash !== from) { // 저장하는 사이 다른 화면으로 옮겼다. 그 화면에서 쓰던 내용은 건드리지 않는다.
         S.flash = { type: 'ok', title: '이전 저장이 반영되었습니다', lines: ['이 화면에서 누른 저장이 있었다면 보내지 않았습니다. 다시 눌러 주세요.'] };
@@ -420,6 +420,7 @@
     const noImpl = !!im1 && im1.state !== 'pass';
     const noPass = toDone && fst && (!t.may_complete || fst.state !== 'pass' || t.failing.length > 0 || t.decision_open || noImpl);
     if (toDone && fst && !noPass) notes.push(`현행 기준 ${fst.label} ‘${fst.text}’ 결과(${nameP(fst.current.by)})를 근거로 완료 처리됩니다.`);
+    if (toDone && fst && !noPass && fst.current.against && fst.current.against.mismatch) notes.push(`이 ${fst.label} 결과는 구현 보고(${fst.current.against.impl_commit.slice(0, 10)})와 다른 코드 변경 번호(${fst.current.against.commit.slice(0, 10)})에서 나왔습니다. 그대로 완료하면 그 사실이 기록에 남습니다.`);
     if (toDone && !noPass && (t.redo || []).length) notes.push(`${t.redo.join(', ')} 상태는 그대로 남습니다. 완료에는 필요하지 않습니다.`);
     const sysNext = /통과를 확인하고 업무를 완료 처리한다$/.test(d.next_action || '');
     if (sysNext && notes.some((n) => n.includes('효력을 잃으며'))) notes.push(`다음 조치는 ‘${fst.label}${eul(fst.label)} 다시 요청한다’로 변경됩니다.`);
@@ -556,7 +557,7 @@
     const byLine = mine && t.handoff_from && t.handoff_from.id !== S.viewer ? `<p class="by">${nm(t.handoff_from)} ${HAND(t)} · ${when(t.handed_at)}</p>` : '';
     const recOn = S.ui.rec && S.ui.recHero; // 작성 판이 바로 아래 열려 있는 동안에는 같은 이름의 단추를 되풀이하지 않는다
     const acts = mine ? (t.can_complete && t.assignee && t.assignee.id === S.viewer ? `<div class="row start"><button class="btn dark" data-act="complete">완료 처리</button>${recOn ? '' : '<button class="btn" data-act="rec-open" data-v="pass">결과 기록 및 인계</button>'}</div>` : recOn ? '' : '<button class="btn dark" data-act="rec-open" data-v="pass">결과 기록 및 인계</button>') : '';
-    const hero = t.status === 'done' ? `<p class="done-line">${icon('done')}<span>완료된 업무입니다. ${(t.redo || []).length ? `${esc(t.redo.join(', '))} 상태는 완료와 별개로 남아 있습니다.` : '남은 조치가 없습니다.'}</span></p>` : `
+    const hero = t.status === 'done' ? `<p class="done-line">${icon('done')}<span>완료된 업무입니다. ${(t.redo || []).length ? `${esc(t.redo.join(', '))} 상태는 완료와 별개로 남아 있습니다.` : '남은 조치가 없습니다.'}${(() => { const f = t.stages.find((x) => x.key === 'func'), ag = f && f.current && f.current.against; return ag && ag.mismatch ? ` ${esc(f.label)} 통과는 구현 보고(<code>${esc(ag.impl_commit.slice(0, 10))}</code>)와 다른 코드 변경 번호(<code>${esc(ag.commit.slice(0, 10))}</code>)에서 나온 결과입니다.` : ''; })()}</span></p>` : `
       <section class="next-box ${mine && !['blocked', 'hold'].includes(t.status) ? 'mine' : 'other'}" aria-label="다음 조치">
         <div class="next-owner">${chip(t.status)}<span class="no-who"><small>다음 조치 담당자</small>${who(t.next_owner)}</span>${otherAsg ? `<span class="no-asg"><small>업무 담당자</small>${who(t.assignee, 'mini')}</span>` : ''}</div>
         <p class="next-act"><span class="sr">다음 조치: </span>${esc(t.next_action)}</p>
@@ -573,7 +574,7 @@
       return parts.join(', ');
     };
     // 검증자가 본 코드 변경 번호가 구현 보고의 것과 다르면 접지 않고 보인다.
-    const offTag = (x) => (x.against && x.against.mismatch ? `<span class="ev-tag off">구현 보고의 코드 변경 번호 <code>${esc(x.against.impl_commit.slice(0, 10))}</code>와 다름</span>` : '') + (x.proof && x.proof.dirty ? '<span class="ev-tag off">커밋되지 않은 변경 포함</span>' : '');
+    const offTag = (x) => (x.against && x.against.mismatch ? `<span class="ev-tag off">${x.void || x.is_current_criteria === false ? '당시 ' : ''}구현 보고의 코드 변경 번호 <code>${esc(x.against.impl_commit.slice(0, 10))}</code>와 다름</span>` : '') + (x.proof && x.proof.dirty ? '<span class="ev-tag off">커밋되지 않은 변경 포함</span>' : x.against && x.against.dirty ? '<span class="ev-tag off">구현 보고에 커밋되지 않은 변경 포함</span>' : '');
     const evFold = (tag, text) => (text ? `<details class="ev"><summary>${tag}</summary><span class="ev-text">${text}</span></details>` : tag);
     const recItem = (r) => `<li id="rec-${r.id}" class="${(r.is_current_criteria || !r.is_stage) && !r.void ? '' : 'old'}">
           <div class="tl-head"><b>${esc(r.kind_label)}</b>${r.outcome && r.kind !== 'impl' ? `<span class="chip sg-${r.void ? 'none' : r.outcome}">${icon(r.void ? 'none' : r.outcome)}${outWord(t, r.kind, r.outcome)}</span>` : ''}
