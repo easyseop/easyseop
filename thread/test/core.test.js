@@ -908,3 +908,22 @@ test('변경 요약의 갈래는 지금 상태를 따른다: 끝난 결정 요�
   const g = grp('u_dev');
   assert.notEqual(g.level, 'issue'); assert.doesNotMatch(g.headline, /막힘|결정 요청/);
 });
+
+test('변경 요약: 실패 뒤 상태만 바꿔도 이상으로 남고, 내가 처리한 요청은 대표 줄에 남지 않는다', () => {
+  const s = mk(), who = s.tasks.t6.assignee_id, rid = s.tasks.t6.requirement_id;
+  const grp = (u) => get(s, u, 'home').body.since.requirements.find((g) => g.requirement.id === rid);
+  const i1 = send(s, who, 'POST', 'tasks/t6/records', { kind: 'impl', body: '구현', criteria_version: 1 }, 'a').body.saved.record_id;
+  send(s, 'u_jisu1', 'POST', 'tasks/t6/records', { kind: 'func', outcome: 'fail', body: '안 됨', evidence: 'x', criteria_version: 1, seen_impl: i1 }, 'b');
+  assert.equal(grp('u_me').level, 'issue');
+  const t = get(s, who, 'tasks/t6').body.task;
+  assert.equal(send(s, who, 'PATCH', 'tasks/t6', { rev: t.rev, fields: { status: 'hold', blocked_reason: '잠시 멈춤' } }, 'c').status, 200);
+  const g = grp('u_me');
+  assert.equal(g.level, 'issue');
+  assert.match(g.headline, /실패/);
+  // 실패를 남긴 본인이 통과로 고치면, 본인 눈에 그 요구사항은 이상이 아니다
+  const i2 = send(s, who, 'POST', 'tasks/t6/records', { kind: 'impl', body: '고침', criteria_version: 1 }, 'd').body.saved.record_id;
+  assert.equal(send(s, 'u_jisu1', 'POST', 'tasks/t6/records', { kind: 'func', outcome: 'pass', body: '됨', evidence: 'x', criteria_version: 1, seen_impl: i2 }, 'e').status, 200);
+  const mine = grp('u_jisu1');
+  assert.notEqual(mine.level, 'issue');
+  assert.doesNotMatch(mine.headline, /실패|재검증/);
+});

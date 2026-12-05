@@ -608,37 +608,47 @@
     // 무게: 나에게 온 것 > 실패·재검증 필요·막힘 > 결정 > 완료 > 통과 > 그 밖. 같은 무게면 최근 것. 저장하지 않고 변경 목록에서 계산한다.
     const toMe = `${nameOf(state, uid)} 님에게`;
     const weigh = (seg) => (seg.includes(toMe) ? 6 : /실패|반려|재검증 필요|재검수 필요|완료가 풀림|막힘|확인 안 됨/.test(seg) ? 5 : /^결정: /.test(seg) ? 4 : /^상태: 완료$/.test(seg) ? 3 : /: (통과|구현 완료|배포됨|검수 통과)$/.test(seg) ? 2 : 1);
-    const brief = (seg) => seg.split(toMe).join('나에게').replace(/^막힘: (?=.*결정 요청$)/, '').replace(/^상태: /, '').replace(/^([^:]+): (?!.*: )/, (m0, a) => (a === '결정' ? m0 : a + ' ')).replace(/\.$/, '');
+    const brief = (seg) => seg.replace(/^구현: 구현 완료/, '구현 완료').split(toMe).join('나에게').replace(/^막힘: (?=.*결정 요청$)/, '').replace(/^상태: /, '').replace(/^([^:]+): (?!.*: )/, (m0, a) => (a === '결정' ? m0 : a + ' ')).replace(/\.$/, '');
     const byReq = [];
-    // 뒤에 온 변경이 앞의 결과를 지금의 사실이 아니게 만들 수 있다(다시 구현, 완료 조건 변경, 다시 열림, 새 결과).
-    // 그래서 한 업무에서 결과에 해당하는 변경(통과·완료·실패·재검증 필요)은 가장 최근 것만 무게를 갖는다.
-    const moved = /완료 조건|^상태: |구현 완료|재검증 필요|재검수 필요|통과|실패|반려|완료가 풀림/, later = new Set();
     fresh.forEach((c) => {
       const t = state.tasks[c.task_id], fr = findReq(state, t.requirement_id);
       let g = byReq.find((x) => x.requirement.id === fr.req.id);
-      if (!g) { g = { project: { id: fr.project.id, name: fr.project.name }, requirement: { id: fr.req.id, title: fr.req.title, status: reqStatus(state, fr.req) }, count: 0, at: c.at, headline: '', top: 0, calm: '', calmTop: 0, toMe: '', tasks: [], changes: [] }; byReq.push(g); }
-      g.count += 1; g.changes.push(chView(c)); if (!g.tasks.includes(t)) g.tasks.push(t);
-      const segs = c.text.split(/\. /);
-      segs.forEach((seg) => { let w = weigh(seg); if (later.has(c.task_id) && [2, 3, 5].includes(w) && !/막힘|확인 안 됨/.test(seg)) w = 1; if (w > g.top) { g.top = w; g.headline = brief(seg); }
-        if (w === 6 && !g.toMe) g.toMe = brief(seg);
-        const cw = w >= 5 ? 1 : w; if (cw > g.calmTop) { g.calmTop = cw; g.calm = brief(seg); } });
-      if (segs.some((seg) => moved.test(seg))) later.add(c.task_id); // fresh는 최근 것부터이므로 같은 무게면 먼저 본 것이 남는다
+      if (!g) { g = { project: { id: fr.project.id, name: fr.project.name }, requirement: { id: fr.req.id, title: fr.req.title, status: reqStatus(state, fr.req) }, count: 0, at: c.at, headline: '', tasks: [], raw: [], changes: [] }; byReq.push(g); }
+      g.count += 1; g.changes.push(chView(c)); g.raw.push(c); if (!g.tasks.includes(t)) g.tasks.push(t);
     });
-    // 묶음의 갈래: 나에게 온 것(me) > 이상(issue: 실패·재검증 필요·막힘·확인 안 됨) > 그 밖(other). 나에게 온 것과 이상을 먼저 놓는다.
-    // 갈래는 변경 글만으로 정하지 않는다. 지금도 그런지를 업무의 현재 상태에서 확인한다:
-    // 나에게 온 변경이 있어도 지금 내 차례가 아니면 '나에게 온 것'이 아니고, 실패·막힘 변경이 있어도 지금 풀려 있으면 '이상'이 아니다.
+    // 갈래와 대표 줄은 지난 변경의 글귀가 아니라 업무의 지금 상태에서 정한다. 변경은 "무엇이 달라졌나"를 알리는 계기일 뿐이고,
+    // 뒤에 온 변경(보는 사람 자신의 것 포함)이 앞의 것을 사실이 아니게 만들 수 있기 때문이다.
+    //  - 나에게 온 것: 달라진 업무 가운데 지금 내 차례인 것이 있다(다음 조치 담당자가 나, 또는 내 결정 대기).
+    //  - 이상: 달라진 업무 가운데 지금 실패·재검증 필요·막힘인 것이 있다.
+    //  - 그 밖의 진행: 가장 최근 변경 한 건을 줄여 보인다. 그 뒤에 내가 그 업무를 바꿨으면 지금 상태를 보인다.
+    const lastAny = {}; // 업무마다 (누가 했든) 가장 나중에 저장된 변경. 같은 밀리초에도 차례가 있으므로 저장된 순서로 본다.
+    state.changes.forEach((c) => { lastAny[c.task_id] = c; });
     byReq.forEach((g) => {
-      const mineNow = g.tasks.some((t) => t.status !== 'done' && (t.next_owner_id === uid || (t.decision && !t.decision.chosen && t.decision.owner_id === uid)));
+      const mine = g.tasks.find((t) => t.status !== 'done' && ((t.decision && !t.decision.chosen && t.decision.owner_id === uid) || t.next_owner_id === uid));
       let trouble = '';
       g.tasks.forEach((t) => {
         if (trouble) return;
-        const bad = stagesOf(state, t).find((s) => s.state === 'fail' || s.state === 'redo');
-        if (bad) trouble = `${bad.label} ${bad.text}`; else if (t.status === 'blocked') trouble = t.decision && !t.decision.chosen ? `막힘 · ${nameOf(state, t.decision.owner_id) === nameOf(state, uid) ? '나' : nameOf(state, t.decision.owner_id) + ' 님'}의 결정 대기` : '막힘';
+        const bad = stagesOf(state, t).find((x) => x.state === 'fail' || x.state === 'redo');
+        if (bad) trouble = `${bad.label} ${bad.text}`;
+        else if (t.status === 'blocked') trouble = t.decision && !t.decision.chosen ? (t.decision.owner_id === uid ? '막힘 · 내 결정 대기' : `막힘 · ${nameOf(state, t.decision.owner_id)} 님의 결정 대기`) : '막힘';
       });
-      if (g.toMe && mineNow) { g.level = 'me'; g.headline = g.toMe; }
-      else if (g.top >= 5 && trouble) { g.level = 'issue'; g.headline = trouble; }
-      else { g.level = 'other'; g.headline = g.calm; }
-      ['top', 'calm', 'calmTop', 'toMe', 'tasks'].forEach((k) => delete g[k]);
+      if (mine) {
+        g.level = 'me';
+        const told = g.raw.filter((c) => c.task_id === mine.id).map((c) => c.text.split(/\. /).find((seg) => seg.includes(toMe))).find(Boolean);
+        g.headline = mine.decision && !mine.decision.chosen && mine.decision.owner_id === uid ? '나에게 결정 요청' : told ? brief(told) : `내 차례: ${mine.next_action}`;
+      } else if (trouble) { g.level = 'issue'; g.headline = trouble; }
+      else {
+        g.level = 'other';
+        const c = g.raw[0], t = state.tasks[c.task_id]; // 최근 것부터 담겼다
+        if (lastAny[t.id] !== c && lastAny[t.id].actor_id === uid) g.headline = `지금 ${STATUS[t.status]}`; // 그 뒤에 내가 바꿨다
+        else {
+          let top = 0; c.text.split(/\. /).forEach((seg) => { const w = weigh(seg); if (w > top) { top = w; g.headline = brief(seg); } });
+          // 최근 변경이 문구 손질 같은 것이면, 그 업무가 지금 어디까지 왔는지를 대신 보인다.
+          const reached = t.status === 'done' ? null : stagesOf(state, t).filter((x) => x.state === 'pass').pop();
+          if (top <= 1 && t.status === 'done') g.headline = '완료'; else if (top <= 1 && reached) g.headline = `${reached.label} ${reached.text}`;
+        }
+      }
+      delete g.tasks; delete g.raw;
     });
     const lv = { me: 0, issue: 1, other: 2 };
     byReq.sort((a, b) => lv[a.level] - lv[b.level] || (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));

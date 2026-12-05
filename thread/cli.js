@@ -335,7 +335,7 @@ const CMD = {
     const h = await api('GET', 'home'), sc = h.since;
     console.log(`${sc.at ? '미확인 변경' : '최근 변경'}: 요구사항 ${sc.req_total}개(변경 ${sc.total}건)${sc.at ? ` — ${sc.at.slice(0, 16).replace('T', ' ')} UTC 이후` : ''}`);
     sc.requirements.forEach((g) => {
-      console.log(`\n${g.project.name} › ${g.requirement.title}\n  ${g.headline}${g.count > 1 ? ` 외 ${g.count - 1}건` : ''} (요구사항 id ${g.requirement.id})`);
+      console.log(`\n${g.project.name} › ${g.requirement.title}\n  ${g.level === 'me' ? '[나에게 온 것] ' : g.level === 'issue' ? '[이상] ' : ''}${g.headline}${g.count > 1 ? ` 외 ${g.count - 1}건` : ''} (요구사항 id ${g.requirement.id})`);
       g.changes.forEach((c) => console.log(`    - ${c.text} — ${who(c.actor)} · ${c.at.slice(0, 16).replace('T', ' ')}\n      업무: ${c.task_title} (id ${c.task_id})`));
     });
     if (sc.total) console.log('\n읽기만 했습니다. 확인 처리는 화면의 ‘확인 처리’에서 사람이 합니다.');
