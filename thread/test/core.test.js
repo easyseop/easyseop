@@ -862,3 +862,36 @@ test('검증자가 업무를 맡아 효력을 잃은 통과도 완료 조건이 
   assert.equal(t.stages[1].previous.was_void, true);
   assert.equal(t.records.find((r) => r.id === v.body.saved.record_id).void, true);
 });
+
+test('같은 구현에 남은 실패를 다른 사람의 통과로 덮으면 통과 옆과 완료 결과에 그 사실이 보인다', () => {
+  const s = mk(), who = s.tasks.t6.assignee_id;
+  const i1 = send(s, who, 'POST', 'tasks/t6/records', { kind: 'impl', body: '구현', criteria_version: 1, proof: { commit: 'aaaaaaa' } }, 'a').body.saved.record_id;
+  assert.equal(send(s, 'u_jisu1', 'POST', 'tasks/t6/records', { kind: 'func', outcome: 'fail', body: '안 됨', evidence: 'x', criteria_version: 1, seen_impl: i1 }, 'b').status, 200);
+  assert.equal(send(s, 'ai_codex', 'POST', 'tasks/t6/records', { kind: 'func', outcome: 'pass', body: '됨', evidence: 'x', criteria_version: 1, seen_impl: i1 }, 'c').status, 200);
+  let t = get(s, who, 'tasks/t6').body.task;
+  assert.equal(t.stages[1].state, 'pass');
+  assert.equal(t.stages[1].current.over_fail.by.id, 'u_jisu1');
+  const d = send(s, who, 'PATCH', 'tasks/t6', { rev: t.rev, fields: { status: 'done' } }, 'd');
+  assert.equal(d.status, 200);
+  assert.match(d.body.saved.notice, /실패 결과가 있는 채로 완료 처리되었습니다/);
+  // 구현을 다시 보고하고 받은 통과에는 붙지 않는다
+  const s2 = mk();
+  const j1 = send(s2, who, 'POST', 'tasks/t6/records', { kind: 'impl', body: '구현', criteria_version: 1 }, 'a').body.saved.record_id;
+  send(s2, 'u_jisu1', 'POST', 'tasks/t6/records', { kind: 'func', outcome: 'fail', body: '안 됨', evidence: 'x', criteria_version: 1, seen_impl: j1 }, 'b');
+  const j2 = send(s2, who, 'POST', 'tasks/t6/records', { kind: 'impl', body: '고침', criteria_version: 1 }, 'c').body.saved.record_id;
+  assert.equal(send(s2, 'ai_codex', 'POST', 'tasks/t6/records', { kind: 'func', outcome: 'pass', body: '됨', evidence: 'x', criteria_version: 1, seen_impl: j2 }, 'd').status, 200);
+  assert.equal(get(s2, who, 'tasks/t6').body.task.stages[1].current.over_fail, null);
+});
+
+test('변경 요약의 대표 줄은 뒤에 온 변경으로 사실이 아니게 된 결과를 내세우지 않는다', () => {
+  const s = mk(), who = s.tasks.t6.assignee_id;
+  send(s, 'u_me', 'POST', 'seen', {}, 'z');
+  const i1 = send(s, who, 'POST', 'tasks/t6/records', { kind: 'impl', body: '구현', criteria_version: 1 }, 'a').body.saved.record_id;
+  send(s, 'u_jisu1', 'POST', 'tasks/t6/records', { kind: 'func', outcome: 'pass', body: '됨', evidence: 'x', criteria_version: 1, seen_impl: i1 }, 'b');
+  const rid = s.tasks.t6.requirement_id;
+  const head = () => get(s, 'u_me', 'home').body.since.requirements.find((g) => g.requirement.id === rid);
+  assert.match(head().headline, /통과/);
+  const t = get(s, who, 'tasks/t6').body.task;
+  assert.equal(send(s, who, 'PATCH', 'tasks/t6', { rev: t.rev, fields: { done_criteria: ['새 조건'] } }, 'c').status, 200);
+  assert.doesNotMatch(head().headline, /통과/);
+});

@@ -41,7 +41,7 @@ const HELP = `thread — Thread에 읽고 쓰는 명령 도구
   thread ask <업무> --question "…" --reason "막힘 사유" --owner <사람> --option "이름|영향|선택 시 다음 조치|담당자" … [--recommend 1] [--why "결정이 필요한 이유"]
                                        --recommend는 추천할 선택지의 차례(1부터).
   thread done <업무> [--allow-mismatch] 완료로 변경(제3자 검증이 통과해 있어야 함)
-                                       통과가 구현 보고와 다른 코드 변경 번호에서 나왔으면 먼저 알리고 멈춘다.
+                                       통과가 구현 보고와 다른 코드 변경 번호에서 나왔거나, 같은 구현에 다른 사람의 실패가 남아 있으면 먼저 알리고 멈춘다.
   thread import <세션 파일> --req <요구사항> [--title "…"] [--criteria "…"] [--confirm]
                                        기존 Claude Code 세션(.jsonl)의 작업을 업무 한 건으로 가져온다.
                                        --confirm 없이는 가져올 내용만 보여 주고 저장하지 않는다.
@@ -277,6 +277,8 @@ const who = (u) => (u ? `${u.name}(${u.team})` : '없음');
 // 완료의 근거가 될 통과가 구현 보고와 다른 코드 변경 번호에서 나왔으면, 저장하기 전에 알리고 멈춘다. 막지는 않는다.
 function offCheck(t, opt) {
   if (t.status === 'done' || opt['allow-mismatch']) return;
+  const of = (t.stages || []).find((s) => s.current && s.current.over_fail);
+  if (of) fail(`‘${of.label}’ 통과는 같은 구현에 ${who(of.current.over_fail.by)} 님이 남긴 실패 결과가 있는 채로 나왔습니다(구현은 다시 보고되지 않았습니다). 완료로 바꾸지 않았습니다.\n실패한 점을 고쳐 다시 보고·검증받거나, 이대로 완료하려면 --allow-mismatch 를 붙여 다시 실행해 주세요(그 사실이 기록에 남습니다).`);
   const f = (t.stages || []).find((s) => s.key === 'func'), ag = f && f.state === 'pass' && f.current && f.current.against;
   if (ag && ag.mismatch) fail(`‘${f.label}’ 통과는 구현 보고(${ag.impl_commit.slice(0, 10)})와 다른 코드 변경 번호(${ag.commit.slice(0, 10)})에서 나온 결과입니다. 완료로 바꾸지 않았습니다.\n같은 코드에서 다시 검증받거나, 이대로 완료하려면 --allow-mismatch 를 붙여 다시 실행해 주세요(그 사실이 기록에 남습니다).`);
 }
@@ -287,6 +289,7 @@ function proofLine(x) {
   // 효력을 잃은 기록의 대조는 그 기록이 남겨질 때의 구현 보고가 기준이다.
   const then = x.void || x.is_current_criteria === false ? '당시 ' : '';
   if (x.against) parts.push(x.against.mismatch ? `${then}구현 보고(${x.against.impl_commit.slice(0, 10)})와 다름` : x.against.dirty ? `${then}구현 보고와 번호는 같으나 커밋되지 않은 변경이 섞여 있음` : `${then}구현 보고와 같음`);
+  if (x.over_fail) parts.push(`같은 구현에 ${who(x.over_fail.by)} 님의 실패 결과가 있음(구현은 다시 보고되지 않음)`);
   if (p.test_total != null) parts.push(`시험 ${p.test_total}건 중 ${p.test_passed}건 통과`);
   if (p.basis) parts.push(p.basis);
   if (x.evidence && typeof x.kind === 'string') parts.push(x.evidence);

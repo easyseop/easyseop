@@ -420,6 +420,7 @@
     const noImpl = !!im1 && im1.state !== 'pass';
     const noPass = toDone && fst && (!t.may_complete || fst.state !== 'pass' || t.failing.length > 0 || t.decision_open || noImpl);
     if (toDone && fst && !noPass) notes.push(`현행 기준 ${fst.label} ‘${fst.text}’ 결과(${nameP(fst.current.by)})를 근거로 완료 처리됩니다.`);
+    if (toDone && !noPass) t.stages.filter((x) => x.current && x.current.over_fail).forEach((x) => notes.push(`같은 구현에 ${nameP(x.current.over_fail.by)} 님이 남긴 ${x.label} 실패 결과가 있습니다(그 뒤 구현은 다시 보고되지 않았습니다). 그대로 완료하면 그 사실이 기록에 남습니다.`));
     if (toDone && fst && !noPass && fst.current.against && fst.current.against.mismatch) notes.push(`이 ${fst.label} 결과는 구현 보고(${fst.current.against.impl_commit.slice(0, 10)})와 다른 코드 변경 번호(${fst.current.against.commit.slice(0, 10)})에서 나왔습니다. 그대로 완료하면 그 사실이 기록에 남습니다.`);
     if (toDone && !noPass && (t.redo || []).length) notes.push(`${t.redo.join(', ')} 상태는 그대로 남습니다. 완료에는 필요하지 않습니다.`);
     const sysNext = /통과를 확인하고 업무를 완료 처리한다$/.test(d.next_action || '');
@@ -427,7 +428,7 @@
     return `<section class="panel confirm" aria-labelledby="cf-h"><h2 id="cf-h">저장 시 변경 내용</h2>
       ${rows.length ? `<div class="scroll-x"><table class="diff"><thead><tr><th>항목</th><th>지금</th><th>저장 후</th></tr></thead><tbody>
         ${rows.map((r) => `<tr><th>${esc(r.label)}</th><td class="from">${esc(r.from)}</td><td class="to">${esc(r.to)}</td></tr>`).join('')}</tbody></table></div>
-        ${notes.length ? `<div class="note will ${notes.some((n) => /효력을 잃|종전 기준|미실시/.test(n)) ? 'warn' : ''}"><b>${icon('changes')}저장 시</b><ul>${notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul></div>` : ''}` : '<p class="muted">바뀐 항목이 없습니다.</p>'}
+        ${notes.length ? `<div class="note will ${notes.some((n) => /효력을 잃|종전 기준|미실시|실패 결과가 있습니다|다른 코드 변경 번호/.test(n)) ? 'warn' : ''}"><b>${icon('changes')}저장 시</b><ul>${notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul></div>` : ''}` : '<p class="muted">바뀐 항목이 없습니다.</p>'}
       ${noPass ? `<p class="note err" role="alert">${!t.may_complete ? `완료 처리는 업무 담당자와 프로젝트 책임자(${esc(nameP(t.project_owner))})만 할 수 있습니다.` : `${fst.state !== 'pass' ? `현행 기준 ${esc(fst.label)}${iga(fst.label)} ‘${esc(fst.text)}’ 상태여서` : t.decision_open ? '결정 대기 중이어서' : t.failing.length ? `${esc(t.failing.join(', '))} 상태여서` : '현행 기준의 구현 완료 보고가 없어'} 완료 처리할 수 없습니다.`}</p>` : ''}
       <div class="form-act"><button class="btn primary" data-act="edit-save" ${rows.length && !noPass ? '' : 'disabled'}>저장</button><button class="btn ghost" data-act="edit-back">수정 계속</button></div></section>`;
   }
@@ -550,6 +551,7 @@
       if (s.state === 'fail') issues.push({ tone: 'blocked', ic: 'fail', label: `${s.label} ${s.text.replace(/^배포 /, '')}`, text: (s.current ? esc(s.current.summary) : '') + (s.previous && !s.previous.void_reason ? ` <small class="was">${s.previous.was_void ? `종전 기준(${s.previous.version}차)의 ‘${esc(s.previous.text)}’ 결과는 효력 없음` : `종전 기준(${s.previous.version}차)에서는 ${esc(s.previous.text)}`}</small>` : ''), rec: s.current && s.current.record_id });
       if (s.state === 'redo') issues.push({ tone: 'hold', ic: 'redo', label: `${s.label} ${s.text}`, text: s.previous && s.previous.void_reason ? `직전 ‘${esc(s.previous.text)}’ 결과는 효력 없음` : '', rec: s.previous && s.previous.record_id });
       if (warn) issues.push({ tone: 'hold', ic: 'redo', label: `${s.label} ${s.text}`, text: '구현 완료 보고 전의 결과여서 완료 근거로 쓰이지 않음', rec: s.current && s.current.record_id });
+      if (s.current && s.current.over_fail && t.status !== 'done') issues.push({ tone: 'hold', ic: 'redo', label: `${s.label} ${s.text}`, text: `같은 구현에 ${esc(nameP(s.current.over_fail.by))} 님의 실패 결과가 있음 · 구현은 다시 보고되지 않음`, rec: s.current.over_fail.record_id });
       if (s.current && s.current.against && s.current.against.mismatch && t.status !== 'done') issues.push({ tone: 'hold', ic: 'redo', label: `${s.label} ${s.text}`, text: `검증한 코드 변경 번호 <code>${esc(s.current.against.commit.slice(0, 10))}</code>가 구현 보고의 <code>${esc(s.current.against.impl_commit.slice(0, 10))}</code>와 다름`, rec: s.current.record_id });
     });
     const issueList = issues.length ? `<ul class="issues">${issues.map((x) => `<li class="issue is-${x.tone}"><b>${icon(x.ic)}${esc(x.label)}</b><span>${x.text}</span>${x.rec ? `<button class="link" data-act="goto" data-v="rec-${x.rec}">기록 보기</button>` : ''}</li>`).join('')}</ul>` : '';
@@ -557,7 +559,7 @@
     const byLine = mine && t.handoff_from && t.handoff_from.id !== S.viewer ? `<p class="by">${nm(t.handoff_from)} ${HAND(t)} · ${when(t.handed_at)}</p>` : '';
     const recOn = S.ui.rec && S.ui.recHero; // 작성 판이 바로 아래 열려 있는 동안에는 같은 이름의 단추를 되풀이하지 않는다
     const acts = mine ? (t.can_complete && t.assignee && t.assignee.id === S.viewer ? `<div class="row start"><button class="btn dark" data-act="complete">완료 처리</button>${recOn ? '' : '<button class="btn" data-act="rec-open" data-v="pass">결과 기록 및 인계</button>'}</div>` : recOn ? '' : '<button class="btn dark" data-act="rec-open" data-v="pass">결과 기록 및 인계</button>') : '';
-    const hero = t.status === 'done' ? `<p class="done-line">${icon('done')}<span>완료된 업무입니다. ${(t.redo || []).length ? `${esc(t.redo.join(', '))} 상태는 완료와 별개로 남아 있습니다.` : '남은 조치가 없습니다.'}${(() => { const f = t.stages.find((x) => x.key === 'func'), ag = f && f.current && f.current.against; return ag && ag.mismatch ? ` ${esc(f.label)} 통과는 구현 보고(<code>${esc(ag.impl_commit.slice(0, 10))}</code>)와 다른 코드 변경 번호(<code>${esc(ag.commit.slice(0, 10))}</code>)에서 나온 결과입니다.` : ''; })()}</span></p>` : `
+    const hero = t.status === 'done' ? `<p class="done-line">${icon('done')}<span>완료된 업무입니다. ${(t.redo || []).length ? `${esc(t.redo.join(', '))} 상태는 완료와 별개로 남아 있습니다.` : '남은 조치가 없습니다.'}${t.stages.filter((x) => x.current && x.current.over_fail).map((x) => ` ${esc(x.label)} 통과는 같은 구현에 ${esc(nameP(x.current.over_fail.by))} 님의 실패 결과가 있는 채로 나온 결과입니다.`).join('')}${(() => { const f = t.stages.find((x) => x.key === 'func'), ag = f && f.current && f.current.against; return ag && ag.mismatch ? ` ${esc(f.label)} 통과는 구현 보고(<code>${esc(ag.impl_commit.slice(0, 10))}</code>)와 다른 코드 변경 번호(<code>${esc(ag.commit.slice(0, 10))}</code>)에서 나온 결과입니다.` : ''; })()}</span></p>` : `
       <section class="next-box ${mine && !['blocked', 'hold'].includes(t.status) ? 'mine' : 'other'}" aria-label="다음 조치">
         <div class="next-owner">${chip(t.status)}<span class="no-who"><small>다음 조치 담당자</small>${who(t.next_owner)}</span>${otherAsg ? `<span class="no-asg"><small>업무 담당자</small>${who(t.assignee, 'mini')}</span>` : ''}</div>
         <p class="next-act"><span class="sr">다음 조치: </span>${esc(t.next_action)}</p>

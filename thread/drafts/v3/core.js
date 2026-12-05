@@ -484,13 +484,15 @@
       if (cur && s.key !== 'impl' && state.records.indexOf(cur) < lastImpl) why = '구현이 다시 보고되어 이 결과는 효력이 없습니다. 다시 검증해야 합니다.';
       else if (cur && s.key === 'func' && didWork(state, task, cur.author_id)) why = '결과를 남긴 사람이 이 업무를 맡게 되어 이 결과는 효력이 없습니다. 맡지 않은 사람이 다시 남겨야 합니다.';
       if (why) { prev = cur; cur = null; }
+      // 같은 구현에 다른 사람이 남긴 실패가 있는 채로 통과가 나왔으면, 그 사실을 통과 옆에 보인다(구현을 고치지 않고 다시 검증받은 경우).
+      const overFail = cur && s.key !== 'impl' && cur.outcome === 'pass' ? mine.find((r) => r !== cur && r.outcome === 'fail' && r.criteria_version === cur.criteria_version && r.author_id !== cur.author_id && state.records.indexOf(r) > lastImpl && state.records.indexOf(r) < state.records.indexOf(cur)) : null;
       const st = cur ? cur.outcome : why ? 'redo' : 'none';
       const redoText = task.track === 'check' ? '재검수 필요' : '재검증 필요';
       const asked = s.key === (task.review_stage || 'func') && st !== 'pass' && task.handoff_kind === 'review' && task.next_owner_id && task.next_owner_id !== task.assignee_id && task.status !== 'done';
       return {
         requested_to: asked ? pubUser(state, task.next_owner_id) : null,
         key: s.key, label: s.label, state: st, text: st === 'redo' ? redoText : asked && st === 'none' ? '요청됨' : s[st],
-        current: cur ? { record_id: cur.id, summary: cur.body.split(/(?<=[.。!?])\s/)[0].slice(0, 120), at: cur.at, by: pubUser(state, cur.author_id), evidence: cur.evidence, proof: proofView(cur.proof), evidence_level: evidenceLevel(cur), against: againstOf(state, task, cur) } : null,
+        current: cur ? { record_id: cur.id, summary: cur.body.split(/(?<=[.。!?])\s/)[0].slice(0, 120), at: cur.at, by: pubUser(state, cur.author_id), evidence: cur.evidence, proof: proofView(cur.proof), evidence_level: evidenceLevel(cur), against: againstOf(state, task, cur), over_fail: overFail ? { record_id: overFail.id, by: pubUser(state, overFail.author_id) } : null } : null,
         previous: prev ? { record_id: prev.id, at: prev.at, version: prev.criteria_version, text: s[prev.outcome], outcome: prev.outcome, void_reason: why, was_void: !why && s.key !== 'impl' && (redoneAfter(state, task, prev) || (s.key === 'func' && didWork(state, task, prev.author_id))) } : null,
       };
     });
@@ -605,12 +607,17 @@
     const weigh = (seg) => (seg.includes(toMe) ? 6 : /실패|반려|재검증 필요|재검수 필요|완료가 풀림|막힘|확인 안 됨/.test(seg) ? 5 : /^결정: /.test(seg) ? 4 : /^상태: 완료$/.test(seg) ? 3 : /: (통과|구현 완료|배포됨|검수 통과)$/.test(seg) ? 2 : 1);
     const brief = (seg) => seg.split(toMe).join('나에게').replace(/^막힘: (?=.*결정 요청$)/, '').replace(/^상태: /, '').replace(/^([^:]+): (?!.*: )/, (m0, a) => (a === '결정' ? m0 : a + ' ')).replace(/\.$/, '');
     const byReq = [];
+    // 뒤에 온 변경이 앞의 결과를 지금의 사실이 아니게 만들 수 있다(다시 구현, 완료 조건 변경, 다시 열림, 새 결과).
+    // 그래서 한 업무에서 결과에 해당하는 변경(통과·완료·실패·재검증 필요)은 가장 최근 것만 무게를 갖는다.
+    const moved = /완료 조건|^상태: |구현 완료|재검증 필요|재검수 필요|통과|실패|반려|완료가 풀림/, later = new Set();
     fresh.forEach((c) => {
       const t = state.tasks[c.task_id], fr = findReq(state, t.requirement_id);
       let g = byReq.find((x) => x.requirement.id === fr.req.id);
       if (!g) { g = { project: { id: fr.project.id, name: fr.project.name }, requirement: { id: fr.req.id, title: fr.req.title, status: reqStatus(state, fr.req) }, count: 0, at: c.at, headline: '', top: 0, changes: [] }; byReq.push(g); }
       g.count += 1; g.changes.push(chView(c));
-      c.text.split(/\. /).forEach((seg) => { const w = weigh(seg); if (w > g.top) { g.top = w; g.headline = brief(seg); } }); // fresh는 최근 것부터이므로 같은 무게면 먼저 본 것이 남는다
+      const segs = c.text.split(/\. /);
+      segs.forEach((seg) => { let w = weigh(seg); if (later.has(c.task_id) && [2, 3, 5].includes(w) && !/막힘|확인 안 됨/.test(seg)) w = 1; if (w > g.top) { g.top = w; g.headline = brief(seg); } });
+      if (segs.some((seg) => moved.test(seg))) later.add(c.task_id); // fresh는 최근 것부터이므로 같은 무게면 먼저 본 것이 남는다
     });
     // 묶음의 갈래: 나에게 온 것(me) > 이상(issue: 실패·재검증 필요·막힘·확인 안 됨) > 그 밖(other). 나에게 온 것과 이상을 먼저 놓는다.
     byReq.forEach((g) => { g.level = g.top >= 6 ? 'me' : g.top === 5 ? 'issue' : 'other'; delete g.top; });
@@ -913,7 +920,9 @@
     let offDone = '';
     if (next.status === 'done' && task.status !== 'done') {
       const f = stagesOf(state, task).find((s) => s.key === 'func'), ag = f && f.current && f.current.against;
-      if (ag && ag.mismatch) offDone = `‘${f.label}’ 통과는 구현 보고(${ag.impl_commit.slice(0, 10)})와 다른 코드 변경 번호(${ag.commit.slice(0, 10)})에서 나온 결과입니다. 그 상태로 완료 처리되었습니다.`;
+      const of = stagesOf(state, task).find((s) => s.current && s.current.over_fail);
+      if (of) offDone = `같은 구현에 ${nameOf(state, state.records.find((r) => r.id === of.current.over_fail.record_id).author_id)} 님이 ‘${of.label}’에 남긴 실패 결과가 있는 채로 완료 처리되었습니다(그 뒤 구현은 다시 보고되지 않았고, 다른 사람의 통과가 나왔습니다).`;
+      if (ag && ag.mismatch) offDone = (offDone ? offDone + ' ' : '') + `‘${f.label}’ 통과는 구현 보고(${ag.impl_commit.slice(0, 10)})와 다른 코드 변경 번호(${ag.commit.slice(0, 10)})에서 나온 결과입니다. 그 상태로 완료 처리되었습니다.`;
     }
     Object.assign(task, next, { rev: task.rev + 1, done_at: next.status === 'done' ? (task.status === 'done' ? task.done_at || task.updated_at : now) : null, updated_at: now });
     state.records.push({
