@@ -589,7 +589,7 @@
       if (s.requested_to) lines.push(`<p class="sg-by">${nm(s.requested_to)} 님에게 ${s.state === 'none' ? '' : '다시 '}요청됨</p>`);
       if (s.current && s.state === 'fail') lines.push(`<p class="sg-why">${esc(s.current.summary)}</p>`);
       if (s.current) lines.push(`<div class="sg-ev">${evFold(proofTag(s.current), proofText(s.current))}${offTag(s.current)} <button class="link" data-act="goto" data-v="rec-${s.current.record_id}">기록 보기</button></div>`);
-      if (s.previous) lines.push(`<p class="sg-prev">${s.previous.void_reason ? `<b>직전 ‘${esc(s.previous.text)}’ 결과는 효력 없음</b>` : `종전 기준(${s.previous.version}차)에서는 ${esc(s.previous.text)}`} <button class="link" data-act="goto" data-v="rec-${s.previous.record_id}">기록 보기</button></p>`);
+      if (s.previous) lines.push(`<p class="sg-prev">${s.previous.void_reason ? `<b>직전 ‘${esc(s.previous.text)}’ 결과는 효력 없음</b>` : s.previous.was_void ? `종전 기준(${s.previous.version}차)의 ‘${esc(s.previous.text)}’ 결과는 그 뒤 구현이 다시 보고되어 효력이 없었음` : `종전 기준(${s.previous.version}차)에서는 ${esc(s.previous.text)}`} <button class="link" data-act="goto" data-v="rec-${s.previous.record_id}">기록 보기</button></p>`);
       const open = part === 'verify' || !!(S.ui.stages && S.ui.stages[s.key]);
       return { lines, open };
     };

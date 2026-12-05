@@ -39,7 +39,8 @@ const HELP = `thread — Thread에 읽고 쓰는 명령 도구
   thread handoff <업무> --to <사용자> --do "인계 후 조치" ["메모"]
   thread ask <업무> --question "…" --reason "막힘 사유" --owner <사람> --option "이름|영향|선택 시 다음 조치|담당자" … [--recommend 1] [--why "결정이 필요한 이유"]
                                        --recommend는 추천할 선택지의 차례(1부터).
-  thread done <업무>                   완료로 변경(제3자 검증이 통과해 있어야 함)
+  thread done <업무> [--allow-mismatch] 완료로 변경(제3자 검증이 통과해 있어야 함)
+                                       통과가 구현 보고와 다른 코드 변경 번호에서 나왔으면 먼저 알리고 멈춘다.
   thread import <세션 파일> --req <요구사항> [--title "…"] [--criteria "…"] [--confirm]
                                        기존 Claude Code 세션(.jsonl)의 작업을 업무 한 건으로 가져온다.
                                        --confirm 없이는 가져올 내용만 보여 주고 저장하지 않는다.
@@ -65,7 +66,7 @@ function parse(argv) {
     if (a === '--again') continue;
     if (a.startsWith('--')) {
       const k = a.slice(2), nxt = argv[i + 1];
-      const v = nxt === undefined || nxt.startsWith('--') ? true : argv[++i];
+      const v = ['allow-dirty', 'allow-mismatch', 'check', 'confirm'].includes(k) || nxt === undefined || nxt.startsWith('--') ? true : argv[++i]; // 값을 받지 않는 옵션은 뒤의 글을 삼키지 않는다
       if (k in opt) opt[k] = [].concat(opt[k], v); else opt[k] = v;
     } else pos.push(a);
   }
@@ -272,6 +273,12 @@ function runTest(cmd) {
 }
 
 const who = (u) => (u ? `${u.name}(${u.team})` : '없음');
+// 완료의 근거가 될 통과가 구현 보고와 다른 코드 변경 번호에서 나왔으면, 저장하기 전에 알리고 멈춘다. 막지는 않는다.
+function offCheck(t, opt) {
+  if (t.status === 'done' || opt['allow-mismatch']) return;
+  const f = (t.stages || []).find((s) => s.key === 'func'), ag = f && f.state === 'pass' && f.current && f.current.against;
+  if (ag && ag.mismatch) fail(`‘${f.label}’ 통과는 구현 보고(${ag.impl_commit.slice(0, 10)})와 다른 코드 변경 번호(${ag.commit.slice(0, 10)})에서 나온 결과입니다. 완료로 바꾸지 않았습니다.\n같은 코드에서 다시 검증받거나, 이대로 완료하려면 --allow-mismatch 를 붙여 다시 실행해 주세요(그 사실이 기록에 남습니다).`);
+}
 // 기록에 붙은 근거 한 줄: 코드 변경 번호, 시험 건수, 근거가 된 명령과 종료 코드, 구현 보고의 코드 변경 번호와 같은지.
 function proofLine(x) {
   const p = x.proof || {}, parts = [];
@@ -309,7 +316,7 @@ const CMD = {
     console.log('검증 단계:');
     const im = t.stages.find((s) => s.key === 'impl'), implCommit = im && im.current && im.current.proof && im.current.proof.commit;
     if (implCommit && t.stages.some((s) => s.current && s.current.against)) console.log(`  (최신 구현 보고의 코드 변경 번호 ${implCommit.slice(0, 10)})`);
-    t.stages.forEach((s) => console.log(`  - ${s.label}: ${s.text}${s.current && proofLine(s.current) ? ` · ${proofLine(s.current)}` : ''}${s.previous ? ` (${s.previous.void_reason ? '직전 결과는 효력 없음' : `종전 기준 ${s.previous.version}차에서는 ${s.previous.text}`})` : ''}`));
+    t.stages.forEach((s) => console.log(`  - ${s.label}: ${s.text}${s.current && proofLine(s.current) ? ` · ${proofLine(s.current)}` : ''}${s.previous ? ` (${s.previous.void_reason ? '직전 결과는 효력 없음' : s.previous.was_void ? `종전 기준 ${s.previous.version}차의 ‘${s.previous.text}’ 결과는 그 뒤 구현이 다시 보고되어 효력이 없었음` : `종전 기준 ${s.previous.version}차에서는 ${s.previous.text}`})` : ''}`));
     if (t.decision && !t.decision.chosen) {
       const d = t.decision;
       console.log(`결정 대기: ${d.question} — 결정권자 ${who(d.owner)}${d.why ? `\n  결정이 필요한 이유: ${d.why}` : ''}`);
@@ -318,7 +325,7 @@ const CMD = {
     if (t.materials.length) { console.log('자료:'); t.materials.forEach((m) => console.log(`  - [${m.kind}] ${m.title}: ${m.summary}`)); }
     console.log(`지정할 수 있는 사람: ${t.members.map((u) => `${u.name}(${u.team})`).join(', ')}`);
     console.log('최근 기록:');
-    t.records.slice(0, 5).forEach((r) => console.log(`  - [${r.kind_label}${r.outcome && r.kind !== 'impl' ? ' ' + (r.outcome === 'pass' ? '통과' : '실패') : ''}${r.void ? ' · 효력 없음' : r.is_stage && r.is_current_criteria === false ? ` · 종전 기준 ${r.criteria_version}차` : ''}] ${r.kind === 'edit' ? r.body.split('\n').join(' / ') : r.body.split('\n')[0]} — ${who(r.author)}${proofLine(r) ? `\n      근거: ${proofLine(r)}` : ''}`));
+    t.records.slice(0, 5).forEach((r) => console.log(`  - [${r.kind_label}${r.outcome && r.kind !== 'impl' ? ' ' + (r.outcome === 'pass' ? '통과' : '실패') : ''}${r.void ? ' · 효력 없음' : ''}${r.is_stage && r.is_current_criteria === false ? ` · 종전 기준 ${r.criteria_version}차` : ''}] ${r.kind === 'edit' ? r.body.split('\n').join(' / ') : r.body.split('\n')[0]} — ${who(r.author)}${proofLine(r) ? `\n      근거: ${proofLine(r)}` : ''}`));
   },
   async changes() {
     const h = await api('GET', 'home'), sc = h.since;
@@ -358,6 +365,9 @@ const CMD = {
     const fields = { current_state: pos[1] };
     if (opt.next) fields.next_action = opt.next;
     if (opt.status) { fields.status = opt.status; if (opt.reason) fields.blocked_reason = opt.reason; }
+    if (opt.status === 'done') offCheck(t, opt);
+    // 완료된 업무를 다시 열면 다음 조치는 업무 담당자에게 돌아간다.
+    if (t.status === 'done' && opt.status && opt.status !== 'done' && t.assignee) fields.next_owner_id = t.assignee.id;
     const out = await write('PATCH', `tasks/${t.id}`, { rev: t.rev, fields }, t);
     if (out) console.log(`${out.saved.summary} ${t.title}`);
   },
@@ -460,8 +470,9 @@ const CMD = {
       throw e;
     }
   },
-  async done({ pos }) {
+  async done({ pos, opt }) {
     const t = await resolveTask(pos[0]);
+    offCheck(t, opt);
     const out = await write('PATCH', `tasks/${t.id}`, { rev: t.rev, fields: { status: 'done' } }, t);
     if (out) console.log(out.saved.changes && out.saved.changes.length ? `완료로 변경했습니다: ${t.title}${out.saved.notice ? '\n알림: ' + out.saved.notice : ''}` : `이미 완료된 업무입니다. 바뀐 것이 없습니다: ${t.title}`);
   },

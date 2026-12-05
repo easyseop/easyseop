@@ -829,3 +829,20 @@ test('번호가 다른 통과로 완료하면 막지 않되, 결과와 기록에
   assert.match(d.body.saved.notice, /구현 보고\(aaaaaaa\)와 다른 코드 변경 번호\(bbbbbbb\)/);
   assert.match(d.body.task.records[0].body, /다른 코드 변경 번호\(bbbbbbb\)/);
 });
+
+test('구현이 다시 보고되어 효력을 잃은 결과는 완료 조건이 바뀐 뒤에도 통과였던 것으로 읽히지 않는다', () => {
+  const s = mk(), who = s.tasks.t6.assignee_id;
+  const impl = (c, k) => send(s, who, 'POST', 'tasks/t6/records', { kind: 'impl', body: '구현', criteria_version: 1, proof: { commit: c } }, k);
+  const i1 = impl('aaaaaaa', 'a');
+  const v = send(s, 'u_jisu1', 'POST', 'tasks/t6/records', { kind: 'func', outcome: 'pass', body: '확인', evidence: 'x', criteria_version: 1, seen_impl: i1.body.saved.record_id }, 'b');
+  assert.equal(v.status, 200);
+  impl('bbbbbbb', 'c');
+  let t = get(s, who, 'tasks/t6').body.task;
+  assert.equal(t.records.find((r) => r.id === v.body.saved.record_id).void, true);
+  const p = send(s, who, 'PATCH', 'tasks/t6', { rev: t.rev, fields: { done_criteria: ['새 조건'], status: 'doing' } }, 'd');
+  assert.equal(p.status, 200);
+  t = get(s, who, 'tasks/t6').body.task;
+  assert.equal(t.records.find((r) => r.id === v.body.saved.record_id).void, true); // 종전 기준이 되어도 효력 없음은 남는다
+  assert.equal(t.stages[1].state, 'none');
+  assert.equal(t.stages[1].previous.was_void, true);
+});

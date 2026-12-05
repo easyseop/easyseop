@@ -459,6 +459,8 @@
     return p >= 0 ? state.records[p].id : null;
   };
   // 순서는 저장된 차례로 판단한다. 같은 밀리초에 들어온 기록도 차례가 있다.
+  // 그 결과가 남겨진 기준 안에서, 결과 뒤에 구현이 다시 보고됐는가. 종전 기준의 결과에도 같은 물음을 쓴다.
+  const redoneAfter = (state, task, rec) => { const at = state.records.indexOf(rec); return state.records.some((x, i) => i > at && x.task_id === task.id && x.kind === 'impl' && x.criteria_version === rec.criteria_version); };
   const lastImplPos = (state, task) => { let p = -1; state.records.forEach((x, i) => { if (x.task_id === task.id && x.kind === 'impl' && x.criteria_version === task.criteria_version) p = i; }); return p; };
   // 검증 기록이 어떤 구현 보고를 두고 남겨졌는지: 같은 기준에서 그 기록보다 앞선 마지막 구현 보고.
   // 두 기록에 코드 변경 번호가 모두 있으면 대조한다. 저장하지 않고 기록에서 계산한다.
@@ -489,7 +491,7 @@
         requested_to: asked ? pubUser(state, task.next_owner_id) : null,
         key: s.key, label: s.label, state: st, text: st === 'redo' ? redoText : asked && st === 'none' ? '요청됨' : s[st],
         current: cur ? { record_id: cur.id, summary: cur.body.split(/(?<=[.。!?])\s/)[0].slice(0, 120), at: cur.at, by: pubUser(state, cur.author_id), evidence: cur.evidence, proof: proofView(cur.proof), evidence_level: evidenceLevel(cur), against: againstOf(state, task, cur) } : null,
-        previous: prev ? { record_id: prev.id, at: prev.at, version: prev.criteria_version, text: s[prev.outcome], outcome: prev.outcome, void_reason: why } : null,
+        previous: prev ? { record_id: prev.id, at: prev.at, version: prev.criteria_version, text: s[prev.outcome], outcome: prev.outcome, void_reason: why, was_void: !why && s.key !== 'impl' && redoneAfter(state, task, prev) } : null,
       };
     });
   }
@@ -545,8 +547,8 @@
       } : null,
       stages: stagesOf(state, t),
       records: state.records.filter((r) => r.task_id === t.id).sort((a, b) => (a.at < b.at ? 1 : -1)).map((r) => ({
-        void: r.criteria_version === t.criteria_version && ['func', 'field', 'deploy'].includes(r.kind) && stageDefs(t).some((x) => x.key === r.kind)
-          && (state.records.indexOf(r) < lastImplPos(state, t) || (r.kind === 'func' && didWork(state, t, r.author_id))),
+        void: ['func', 'field', 'deploy'].includes(r.kind) && stageDefs(t).some((x) => x.key === r.kind)
+          && (redoneAfter(state, t, r) || (r.criteria_version === t.criteria_version && r.kind === 'func' && didWork(state, t, r.author_id))),
         id: r.id, kind: r.kind, kind_label: kindLabel(t, r.kind), is_stage: stageDefs(t).some((x) => x.key === r.kind), outcome: r.outcome, body: r.body, evidence: r.evidence, proof: proofView(r.proof), evidence_level: evidenceLevel(r), against: againstOf(state, t, r),
         criteria_version: r.criteria_version, is_current_criteria: r.criteria_version === t.criteria_version,
         at: r.at, author: pubUser(state, r.author_id),
