@@ -44,11 +44,11 @@ const HELP = `thread — Thread에 읽고 쓰는 명령 도구
                                        기존 Claude Code 세션(.jsonl)의 작업을 업무 한 건으로 가져온다.
                                        --confirm 없이는 가져올 내용만 보여 주고 저장하지 않는다.
 
-<업무>는 업무 id 또는 제목의 일부, <프로젝트>는 id 또는 이름, <사용자>는 id 또는 이름("김지수(재무팀)"처럼 소속을 붙일 수 있음).
+<업무>는 업무 id 또는 제목의 일부, <프로젝트>는 id 또는 이름, <요구사항>은 id 또는 이름의 일부, <사용자>는 id 또는 이름("김지수(재무팀)"처럼 소속을 붙일 수 있음).
 여러 건이 맞으면 후보를 보여 주고 멈춘다. 추측해서 고르지 않는다.
 verify는 thread show로 확인한 완료 조건과 구현 보고에 대해서만 남길 수 있다. 확인한 뒤 바뀌었으면 다시 show 한다.
 응답을 받지 못한 명령을 다시 실행하면 반영 여부를 먼저 확인하고, 반영되어 있었으면 다시 저장하지 않는다. 같은 내용을 새로 저장하려면 --again.
-구현 보고와 검증은 커밋되지 않은 변경이 있으면 거절한다(근거가 실제 변경과 달라지기 때문). 넘기려면 --allow-dirty.
+구현 보고와 검증은 커밋되지 않은 변경이 있으면 거절한다(근거가 실제 변경과 달라지기 때문). 넘기려면 --allow-dirty. 넘긴 사실은 근거에 남는다.
 --test는 명령을 실행해 그 명령과 종료 코드를 근거에 남긴다. 시험 건수는 알아볼 수 있는 시험 도구의 요약이 있고 0으로 끝났을 때만 남는다.
 검증한 코드 변경 번호가 구현 보고의 것과 다르면 저장은 되지만, 다르다는 사실이 결과와 기록에 보인다.`;
 
@@ -202,6 +202,16 @@ async function resolveProject(ref) {
   fail((found.length ? '여러 프로젝트가 해당합니다.' : `‘${ref}’에 해당하는 프로젝트를 찾지 못했습니다. 내 프로젝트:`) + '\n' + (found.length ? found : ps).map((p) => `  ${p.name} (id ${p.id})`).join('\n'));
 }
 // pool은 지정할 수 있는 사람. pool에는 없지만 구성원(all) 가운데 있는 사람을 지정하면 그대로 보내, 안 되는 이유를 서버가 답하게 한다.
+// 요구사항: id 또는 이름의 일부. 여러 건이 맞으면 후보를 보여 주고 멈춘다.
+async function resolveReq(ref) {
+  const ps = (await api('GET', 'home')).projects, all = [];
+  for (const p of ps) { const d = await api('GET', 'projects/' + p.id); d.milestones.forEach((m) => m.requirements.forEach((r) => all.push({ id: r.id, title: r.title, project: p.name }))); (d.later || []).forEach((r) => all.push({ id: r.id, title: r.title, project: p.name })); }
+  const hit = all.filter((r) => r.id === ref || r.title === ref);
+  const found = hit.length ? hit : all.filter((r) => r.title.includes(ref));
+  if (found.length === 1) return found[0].id;
+  if (!found.length) return ref; // 서버가 사유와 함께 거절한다
+  fail('여러 요구사항이 해당합니다. 이름을 더 길게 적거나 id를 쓰세요.\n' + found.map((r) => `  ${r.title} — ${r.project} (요구사항 id ${r.id})`).join('\n'));
+}
 async function resolveUser(ref, pool, what, all) {
   if (ref && all) {
     const match = (list) => { const hit = list.filter((u) => u.id === ref || `${u.name}(${u.team})` === ref); return hit.length ? hit : list.filter((u) => u.name === ref); };
@@ -232,7 +242,7 @@ function gitProof(opt, optional, what) {
   if (sh('git status --porcelain') && !opt['allow-dirty']) {
     fail('커밋되지 않은 변경이 있습니다. 코드 변경 번호가 실제 변경을 가리키지 않게 되므로 먼저 커밋해 주세요. (넘기려면 --allow-dirty)');
   }
-  return { commit };
+  return sh('git status --porcelain') ? { commit, dirty: true } : { commit }; // 넘겼다는 사실을 근거에 남긴다
 }
 // 시험 명령을 실행해 그 명령과 종료 코드를 근거로 삼는다. 건수는 알아볼 수 있는 시험 도구의 요약(node --test, pytest)이 있고
 // 명령이 0으로 끝났을 때만 읽는다. 출력에 숫자가 보인다는 것만으로 건수를 지어내지 않는다.
@@ -265,8 +275,10 @@ const who = (u) => (u ? `${u.name}(${u.team})` : '없음');
 // 기록에 붙은 근거 한 줄: 코드 변경 번호, 시험 건수, 근거가 된 명령과 종료 코드, 구현 보고의 코드 변경 번호와 같은지.
 function proofLine(x) {
   const p = x.proof || {}, parts = [];
-  if (p.commit) parts.push(`코드 변경 번호 ${p.commit.slice(0, 10)}`);
-  if (x.against) parts.push(x.against.mismatch ? `구현 보고(${x.against.impl_commit.slice(0, 10)})와 다름` : '구현 보고와 같음');
+  if (p.commit) parts.push(`코드 변경 번호 ${p.commit.slice(0, 10)}${p.dirty ? '(커밋되지 않은 변경 포함)' : ''}`);
+  // 효력을 잃은 기록의 대조는 그 기록이 남겨질 때의 구현 보고가 기준이다.
+  const then = x.void ? '당시 ' : '';
+  if (x.against) parts.push(x.against.mismatch ? `${then}구현 보고(${x.against.impl_commit.slice(0, 10)})와 다름` : x.against.dirty ? `${then}구현 보고와 번호는 같으나 커밋되지 않은 변경이 섞여 있음` : `${then}구현 보고와 같음`);
   if (p.test_total != null) parts.push(`시험 ${p.test_total}건 중 ${p.test_passed}건 통과`);
   if (p.basis) parts.push(p.basis);
   if (x.evidence && typeof x.kind === 'string') parts.push(x.evidence);
@@ -333,6 +345,7 @@ const CMD = {
     p.members.forEach((u) => console.log(`  ${u.name}(${u.team}) · ${u.kind === 'ai' ? 'AI' : '사람'} (id ${u.id})`));
   },
   async new({ opt }) {
+    if (typeof opt.req === 'string') opt.req = await resolveReq(opt.req);
     const out = await write('POST', 'tasks', { requirement_id: opt.req, title: opt.title, goal: opt.goal, done_criteria: list(opt.criteria), next_action: opt.next, track: opt.check ? 'check' : 'build' });
     if (out) { console.log('업무를 등록했습니다.'); printTask(out.task); }
   },
@@ -405,6 +418,7 @@ const CMD = {
   async import({ pos, opt }) {
     if (!pos[0]) fail('가져올 세션 파일을 지정해 주세요. 예: thread import ~/.claude/projects/<폴더>/<세션>.jsonl --req <요구사항 id>');
     if (typeof opt.req !== 'string') fail('어느 요구사항 아래에 둘지 --req로 지정해 주세요. 요구사항 id는 thread project <프로젝트>로 확인합니다.');
+    opt.req = await resolveReq(opt.req);
     const s = readSession(pos[0]);
     const clip = (x, n) => (x.length > n ? x.slice(0, n - 1) + '…' : x);
     const title = typeof opt.title === 'string' ? clip(opt.title, 200) : s.title ? clip(s.title, 200) : s.firstRequest ? cutWhole(s.firstRequest, 100) : path.basename(pos[0]);
@@ -449,7 +463,7 @@ const CMD = {
   async done({ pos }) {
     const t = await resolveTask(pos[0]);
     const out = await write('PATCH', `tasks/${t.id}`, { rev: t.rev, fields: { status: 'done' } }, t);
-    if (out) console.log(out.saved.changes && out.saved.changes.length ? `완료로 변경했습니다: ${t.title}` : `이미 완료된 업무입니다. 바뀐 것이 없습니다: ${t.title}`);
+    if (out) console.log(out.saved.changes && out.saved.changes.length ? `완료로 변경했습니다: ${t.title}${out.saved.notice ? '\n알림: ' + out.saved.notice : ''}` : `이미 완료된 업무입니다. 바뀐 것이 없습니다: ${t.title}`);
   },
 };
 

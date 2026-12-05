@@ -806,3 +806,26 @@ test('변경 목록은 요구사항별로 묶이고, 볼 수 없는 업무의 �
   // 확인 처리하면 묶음도 비워진다
   assert.equal(send(s, 'u_me', 'POST', 'home/seen', { until: h.until }, 'k').body.since.req_total, 0);
 });
+
+test('커밋되지 않은 변경을 넘기고 남긴 근거는 그 사실이 근거와 대조에 보인다', () => {
+  const s = mk(), who = s.tasks.t6.assignee_id;
+  send(s, who, 'POST', 'tasks/t6/records', { kind: 'impl', body: '구현', criteria_version: 1, proof: { commit: 'aaaaaaa' } }, 'a');
+  assert.equal(send(s, 'u_jisu1', 'POST', 'tasks/t6/records', { kind: 'func', outcome: 'pass', body: '확인', evidence: 'x', criteria_version: 1, proof: { commit: 'aaaaaaa', dirty: 'yes' } }, 'b').status, 422);
+  const r = send(s, 'u_jisu1', 'POST', 'tasks/t6/records', { kind: 'func', outcome: 'pass', body: '확인', evidence: 'x', criteria_version: 1, proof: { commit: 'aaaaaaa', dirty: true } }, 'c');
+  assert.equal(r.status, 200);
+  const cur = r.body.task.stages[1].current;
+  assert.equal(cur.proof.dirty, true);
+  assert.equal(cur.against.mismatch, false);
+  assert.equal(cur.against.dirty, true);
+});
+
+test('번호가 다른 통과로 완료하면 막지 않되, 결과와 기록에 그 사실을 남긴다', () => {
+  const s = mk(), who = s.tasks.t6.assignee_id;
+  send(s, who, 'POST', 'tasks/t6/records', { kind: 'impl', body: '구현', criteria_version: 1, proof: { commit: 'aaaaaaa' } }, 'a');
+  send(s, 'u_jisu1', 'POST', 'tasks/t6/records', { kind: 'func', outcome: 'pass', body: '확인', evidence: 'x', criteria_version: 1, proof: { commit: 'bbbbbbb' } }, 'b');
+  const t = get(s, who, 'tasks/t6').body.task;
+  const d = send(s, who, 'PATCH', 'tasks/t6', { rev: t.rev, fields: { status: 'done' } }, 'c');
+  assert.equal(d.status, 200);
+  assert.match(d.body.saved.notice, /구현 보고\(aaaaaaa\)와 다른 코드 변경 번호\(bbbbbbb\)/);
+  assert.match(d.body.task.records[0].body, /다른 코드 변경 번호\(bbbbbbb\)/);
+});

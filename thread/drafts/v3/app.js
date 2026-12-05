@@ -573,7 +573,7 @@
       return parts.join(', ');
     };
     // 검증자가 본 코드 변경 번호가 구현 보고의 것과 다르면 접지 않고 보인다.
-    const offTag = (x) => (x.against && x.against.mismatch ? `<span class="ev-tag off">구현 보고의 코드 변경 번호 <code>${esc(x.against.impl_commit.slice(0, 10))}</code>와 다름</span>` : '');
+    const offTag = (x) => (x.against && x.against.mismatch ? `<span class="ev-tag off">구현 보고의 코드 변경 번호 <code>${esc(x.against.impl_commit.slice(0, 10))}</code>와 다름</span>` : '') + (x.proof && x.proof.dirty ? '<span class="ev-tag off">커밋되지 않은 변경 포함</span>' : '');
     const evFold = (tag, text) => (text ? `<details class="ev"><summary>${tag}</summary><span class="ev-text">${text}</span></details>` : tag);
     const recItem = (r) => `<li id="rec-${r.id}" class="${(r.is_current_criteria || !r.is_stage) && !r.void ? '' : 'old'}">
           <div class="tl-head"><b>${esc(r.kind_label)}</b>${r.outcome && r.kind !== 'impl' ? `<span class="chip sg-${r.void ? 'none' : r.outcome}">${icon(r.void ? 'none' : r.outcome)}${outWord(t, r.kind, r.outcome)}</span>` : ''}

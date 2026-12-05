@@ -410,6 +410,7 @@
     if (!pr) return null;
     const out = {};
     if (pr.commit) out.commit = pr.commit;
+    if (pr.commit && pr.dirty) out.dirty = true; // 커밋되지 않은 변경이 있는 채로 남긴 근거
     if (pr.test_total != null) { out.test_passed = pr.test_passed; out.test_total = pr.test_total; }
     // 도구가 시험 명령을 직접 실행해 붙인 근거에는 무엇을 실행했고 어떻게 끝났는지를 함께 보인다.
     if (pr.test_cmd) { out.test_cmd = pr.test_cmd; out.test_exit = pr.test_exit; out.basis = `명령 ‘${pr.test_cmd}’ 종료 코드 ${pr.test_exit}`; }
@@ -468,7 +469,7 @@
     for (let i = 0; i < at; i++) { const x = state.records[i]; if (x.task_id === task.id && x.kind === 'impl' && x.criteria_version === rec.criteria_version) impl = x; }
     const ic = impl && impl.proof && impl.proof.commit, vc = rec.proof && rec.proof.commit;
     if (!ic || !vc) return null;
-    return { impl_record_id: impl.id, impl_commit: ic, commit: vc, mismatch: !(ic.startsWith(vc) || vc.startsWith(ic)) };
+    return { impl_record_id: impl.id, impl_commit: ic, commit: vc, mismatch: !(ic.startsWith(vc) || vc.startsWith(ic)), dirty: !!(impl.proof.dirty || rec.proof.dirty) };
   }
   function stagesOf(state, task) {
     const recs = state.records.filter((r) => r.task_id === task.id);
@@ -756,6 +757,8 @@
       if (hasTest && ex !== 0) return err(422, '0으로 끝나지 않은 시험 명령의 건수는 근거로 남길 수 없습니다. 명령과 종료 코드만 남겨 주세요.');
       proof = Object.assign(proof || { commit: null, test_passed: null, test_total: null }, { test_cmd: cmd, test_exit: ex });
     }
+    if (pin.dirty != null && pin.dirty !== true && pin.dirty !== false) return err(422, '근거 형식이 올바르지 않습니다.');
+    if (pin.dirty === true && proof && proof.commit) proof.dirty = true;
     // 코드 변경 번호나 시험 건수만으로는 무엇을 확인했는지 알 수 없다. 검증 결과에는 확인한 근거를 글로 적는다.
     if (['func', 'field'].includes(kind) && !evidence) return err(422, '검증 결과에는 확인한 근거를 적어 주세요.');
     // 검증·배포 결과는 기록하는 사람이 본 구현 보고에 대해서만 남긴다. 그 사이 구현이 다시 보고됐으면 받지 않는다.
@@ -904,10 +907,15 @@
       next.criteria_log = task.criteria_log.concat([{ version: next.criteria_version, items: next.done_criteria.slice(), at: now, by: uid }]);
     }
     if (next.assignee_id !== task.assignee_id) changes.push({ field: 'assignee_id', label: '업무 담당자', from: nameOf(state, task.assignee_id), to: nameOf(state, next.assignee_id) });
+    let offDone = '';
+    if (next.status === 'done' && task.status !== 'done') {
+      const f = stagesOf(state, task).find((s) => s.key === 'func'), ag = f && f.current && f.current.against;
+      if (ag && ag.mismatch) offDone = `‘${f.label}’ 통과는 구현 보고(${ag.impl_commit.slice(0, 10)})와 다른 코드 변경 번호(${ag.commit.slice(0, 10)})에서 나온 결과입니다. 그 상태로 완료 처리되었습니다.`;
+    }
     Object.assign(task, next, { rev: task.rev + 1, done_at: next.status === 'done' ? (task.status === 'done' ? task.done_at || task.updated_at : now) : null, updated_at: now });
     state.records.push({
       id: nextId(state, 'c'), task_id: task.id, author_id: uid, kind: 'edit', outcome: null,
-      body: changes.map((c) => `${c.label}: ${c.from} → ${c.to}`).join('\n') + (criteriaChanged ? '\n완료 조건이 바뀌어 지금까지의 검증 결과는 종전 기준으로 남습니다.' : ''),
+      body: changes.map((c) => `${c.label}: ${c.from} → ${c.to}`).join('\n') + (criteriaChanged ? '\n완료 조건이 바뀌어 지금까지의 검증 결과는 종전 기준으로 남습니다.' : '') + (offDone ? '\n' + offDone : ''),
       evidence: '', criteria_version: task.criteria_version, at: now,
     });
     const moved = changes.some((c) => c.field === 'next_owner_id') && task.next_owner_id;
@@ -920,7 +928,7 @@
     if (criteriaChanged && task.track !== 'check') changes.push({ field: 'criteria_impl', label: '구현 단계', from: '', to: '현행 기준에서는 미실시 · 구현 완료를 다시 보고' });
     if (criteriaChanged) changes.push({ field: 'criteria_results', label: '지금까지의 검증 결과', from: '', to: '종전 기준으로 남음 · 새 조건으로 다시 검증' });
     return ok({
-      saved: { summary: `${edited}개 항목이 반영되었습니다.`, changes, criteria_changed: criteriaChanged },
+      saved: { summary: `${edited}개 항목이 반영되었습니다.${offDone ? ' ' + offDone : ''}`, notice: offDone || undefined, changes, criteria_changed: criteriaChanged },
       task: taskDetail(state, task, uid),
     });
   }
