@@ -447,7 +447,7 @@
         <label class="opt ${sel === x.id ? 'on' : ''}">${d.can_decide ? `<input type="radio" name="opt" id="opt-${x.id}" value="${x.id}" ${sel === x.id ? 'checked' : ''} data-act="pick">` : ''}
           <span class="opt-body"><span class="opt-l"><b>${esc(x.label)}</b>${d.recommended === x.id ? `<em class="rec">${esc(nameP(d.requested_by))} 추천</em>` : ''}</span><span class="opt-fx" title="${esc(x.effect)}">${esc(x.effect)}</span></span></label>`).join('')}</div>
       ${!d.can_decide ? '' : `<div class="will" id="will">${o ? `<h3>결정 시 변경 내용</h3><dl class="facts tight">
-          <div class="fact"><dt>다음 조치 담당자</dt><dd>${who(t.next_owner)} → ${who(o.next_owner)}</dd></div>
+          ${t.next_owner && o.next_owner && t.next_owner.id === o.next_owner.id ? '' : `<div class="fact"><dt>다음 조치 담당자</dt><dd>${who(t.next_owner)} → ${who(o.next_owner)}</dd></div>`}
           ${t.assignee && o.next_owner && t.assignee.id !== o.next_owner.id ? `<div class="fact"><dt>업무 담당자</dt><dd>${who(t.assignee)} → ${who(o.next_owner)}</dd></div>` : ''}
           <div class="fact next"><dt>다음 조치</dt><dd><b>${esc(o.next_action)}</b></dd></div>
           ${t.status === 'blocked' ? '<div class="fact"><dt>상태</dt><dd>막힘 → 시작 전</dd></div>' : ''}

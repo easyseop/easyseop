@@ -909,3 +909,27 @@ li.sg { background: none; border: 0; color: var(--ink); }
 @media (max-width: 900px) { .req-head { display: none; } .req-line .req-who, .req-line .req-n, .req .tasks .trow .t-next { border-left: 0; padding-left: 0; } .tasks-h span + span { display: none; } }
 .req-head { display: block; } .req-head .req-line { width: 100%; }
 .rh-ttl { grid-column: auto; grid-area: ttl; margin-left: -12px; }
+
+/* 2026-12-05 독립 디자인 검사의 사소한 지적 */
+/* 칸 이름 줄은 줄이 한 줄 격자일 때만 뜻이 있다. 좁은 폭에서는 접혀서 구실을 못 하므로 숨긴다(위의 display:block 보다 뒤에 둔다). */
+@media (max-width: 900px) { .req-head { display: none; } }
+.req-head .rh-n { padding-left: 10px; }
+/* 결정 선택지: 고르기 전에도 영향이 두 줄까지 보인다. 폰에서는 모두 편다. */
+.decision:not(.locked) .opt-fx { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.decision:not(.locked) .opt.on .opt-fx, .decision:not(.locked) .opt:focus-within .opt-fx { display: block; }
+@media (max-width: 620px) {
+  .decision:not(.locked) .opt-fx { display: block; flex-basis: 100%; }
+  /* 주 메뉴는 한 줄로 두고 옆으로 민다. 본문이 첫 화면 위쪽에서 시작한다. */
+  .side { flex-wrap: nowrap; padding: 6px 8px; }
+  .side nav { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); padding-right: 24px; }
+  .side nav::-webkit-scrollbar { display: none; }
+  .side nav a { flex: none; white-space: nowrap; }
+  /* 중간 목표 제목이 옆 표시에 밀려 쪼개지지 않게, 완료 수는 다음 줄로 내린다. */
+  .mile > header { flex-wrap: wrap; row-gap: 2px; }
+  .mile > header h3 { flex: 1 1 0; min-width: 0; }
+  .mile > header .count { flex: 1 1 calc(100% - 44px); }
+  /* 업무의 다음 조치는 잘라 내지 않는다. */
+  .req .tasks .trow .t-next .clip, .req .tasks .trow .t-next .next-line { white-space: normal; overflow: visible; }
+  /* 진척 지도는 옆으로 밀 수 있다는 것을 오른쪽 옅어짐으로 알린다. */
+  .map-panel .map { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 32px), transparent); }
+}

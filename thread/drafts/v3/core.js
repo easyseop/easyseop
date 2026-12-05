@@ -345,7 +345,7 @@
     const changes = [
       { id: 'g1', project_id: 'p1', task_id: 't3', text: '제3자 기능 검증 실패(현행 기준 2차)', actor_id: 'ai_codex', at: ago(5) },
       { id: 'g2', project_id: 'p1', task_id: 't4', text: '한서윤(제품기획팀) 님에게 인계', actor_id: 'ai_claude', at: ago(2) },
-      { id: 'g3', project_id: 'p1', task_id: 't5', text: '막힘: 결정 요청', actor_id: 'ai_claude', at: ago(9) },
+      { id: 'g3', project_id: 'p1', task_id: 't5', text: '막힘: 한서윤(제품기획팀) 님에게 결정 요청', actor_id: 'ai_claude', at: ago(9) },
       { id: 'g4', project_id: 'p1', task_id: 't13', text: '이하람(매장운영팀) 님에게 인계', actor_id: 'u_dev', at: ago(8) },
       { id: 'g5', project_id: 'p2', task_id: 't10', text: '한서윤(제품기획팀) 님에게 인계', actor_id: 'u_jisu2', at: ago(20) },
       { id: 'g6', project_id: 'p2', task_id: 't12', text: 'Codex 연결 끊김. 현재 상태 확인 안 됨', actor_id: 'ai_codex', at: ago(0.07) },
