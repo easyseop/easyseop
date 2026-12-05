@@ -491,7 +491,7 @@
         requested_to: asked ? pubUser(state, task.next_owner_id) : null,
         key: s.key, label: s.label, state: st, text: st === 'redo' ? redoText : asked && st === 'none' ? '요청됨' : s[st],
         current: cur ? { record_id: cur.id, summary: cur.body.split(/(?<=[.。!?])\s/)[0].slice(0, 120), at: cur.at, by: pubUser(state, cur.author_id), evidence: cur.evidence, proof: proofView(cur.proof), evidence_level: evidenceLevel(cur), against: againstOf(state, task, cur) } : null,
-        previous: prev ? { record_id: prev.id, at: prev.at, version: prev.criteria_version, text: s[prev.outcome], outcome: prev.outcome, void_reason: why, was_void: !why && s.key !== 'impl' && redoneAfter(state, task, prev) } : null,
+        previous: prev ? { record_id: prev.id, at: prev.at, version: prev.criteria_version, text: s[prev.outcome], outcome: prev.outcome, void_reason: why, was_void: !why && s.key !== 'impl' && (redoneAfter(state, task, prev) || (s.key === 'func' && didWork(state, task, prev.author_id))) } : null,
       };
     });
   }
@@ -548,7 +548,7 @@
       stages: stagesOf(state, t),
       records: state.records.filter((r) => r.task_id === t.id).sort((a, b) => (a.at < b.at ? 1 : -1)).map((r) => ({
         void: ['func', 'field', 'deploy'].includes(r.kind) && stageDefs(t).some((x) => x.key === r.kind)
-          && (redoneAfter(state, t, r) || (r.criteria_version === t.criteria_version && r.kind === 'func' && didWork(state, t, r.author_id))),
+          && (redoneAfter(state, t, r) || (r.kind === 'func' && didWork(state, t, r.author_id))), // 종전 기준의 결과에도 같은 물음을 쓴다
         id: r.id, kind: r.kind, kind_label: kindLabel(t, r.kind), is_stage: stageDefs(t).some((x) => x.key === r.kind), outcome: r.outcome, body: r.body, evidence: r.evidence, proof: proofView(r.proof), evidence_level: evidenceLevel(r), against: againstOf(state, t, r),
         criteria_version: r.criteria_version, is_current_criteria: r.criteria_version === t.criteria_version,
         at: r.at, author: pubUser(state, r.author_id),

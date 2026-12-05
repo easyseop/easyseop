@@ -30,6 +30,7 @@ const HELP = `thread — Thread에 읽고 쓰는 명령 도구
   thread new --req <요구사항> --title "…" --goal "…" --criteria "…" [--criteria "…"] --next "…" [--check]
   thread note <업무> "내용"            메모(업무 안에만 남고 변경 목록에는 올라가지 않음)
   thread state <업무> "진행 상황" [--next "다음 조치"] [--status doing|blocked|hold --reason "사유"]
+                                       완료된 업무를 다시 열 때는 --status doing --next "다음 조치"를 함께 적는다.
   thread impl <업무> "내용" [--evidence "근거"] [--test "시험 명령"]
                                        업무 담당자만 남길 수 있다.
   thread verify <업무> pass|fail "내용" --evidence "근거" [--test "시험 명령"]
@@ -316,7 +317,7 @@ const CMD = {
     console.log('검증 단계:');
     const im = t.stages.find((s) => s.key === 'impl'), implCommit = im && im.current && im.current.proof && im.current.proof.commit;
     if (implCommit && t.stages.some((s) => s.current && s.current.against)) console.log(`  (최신 구현 보고의 코드 변경 번호 ${implCommit.slice(0, 10)})`);
-    t.stages.forEach((s) => console.log(`  - ${s.label}: ${s.text}${s.current && proofLine(s.current) ? ` · ${proofLine(s.current)}` : ''}${s.previous ? ` (${s.previous.void_reason ? '직전 결과는 효력 없음' : s.previous.was_void ? `종전 기준 ${s.previous.version}차의 ‘${s.previous.text}’ 결과는 그 뒤 구현이 다시 보고되어 효력이 없었음` : `종전 기준 ${s.previous.version}차에서는 ${s.previous.text}`})` : ''}`));
+    t.stages.forEach((s) => console.log(`  - ${s.label}: ${s.text}${s.current && proofLine(s.current) ? ` · ${proofLine(s.current)}` : ''}${s.previous ? ` (${s.previous.void_reason ? '직전 결과는 효력 없음' : s.previous.was_void ? `종전 기준 ${s.previous.version}차의 ‘${s.previous.text}’ 결과는 효력 없음` : `종전 기준 ${s.previous.version}차에서는 ${s.previous.text}`})` : ''}`));
     if (t.decision && !t.decision.chosen) {
       const d = t.decision;
       console.log(`결정 대기: ${d.question} — 결정권자 ${who(d.owner)}${d.why ? `\n  결정이 필요한 이유: ${d.why}` : ''}`);

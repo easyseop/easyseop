@@ -547,7 +547,7 @@
     if (t.blocked_reason && !t.decision_open && t.status !== 'done') issues.push({ tone: t.status === 'hold' ? 'hold' : 'blocked', ic: t.status === 'hold' ? 'hold' : 'blocked', label: t.status === 'hold' ? '보류 사유' : '막힘 사유', text: esc(t.blocked_reason) });
     t.stages.forEach((s) => {
       const warn = s.key === 'func' && s.state === 'pass' && t.track === 'build' && t.status !== 'done' && t.stages.some((x) => x.key === 'impl' && x.state !== 'pass');
-      if (s.state === 'fail') issues.push({ tone: 'blocked', ic: 'fail', label: `${s.label} ${s.text.replace(/^배포 /, '')}`, text: (s.current ? esc(s.current.summary) : '') + (s.previous && !s.previous.void_reason ? ` <small class="was">종전 기준(${s.previous.version}차)에서는 ${esc(s.previous.text)}</small>` : ''), rec: s.current && s.current.record_id });
+      if (s.state === 'fail') issues.push({ tone: 'blocked', ic: 'fail', label: `${s.label} ${s.text.replace(/^배포 /, '')}`, text: (s.current ? esc(s.current.summary) : '') + (s.previous && !s.previous.void_reason ? ` <small class="was">${s.previous.was_void ? `종전 기준(${s.previous.version}차)의 ‘${esc(s.previous.text)}’ 결과는 효력 없음` : `종전 기준(${s.previous.version}차)에서는 ${esc(s.previous.text)}`}</small>` : ''), rec: s.current && s.current.record_id });
       if (s.state === 'redo') issues.push({ tone: 'hold', ic: 'redo', label: `${s.label} ${s.text}`, text: s.previous && s.previous.void_reason ? `직전 ‘${esc(s.previous.text)}’ 결과는 효력 없음` : '', rec: s.previous && s.previous.record_id });
       if (warn) issues.push({ tone: 'hold', ic: 'redo', label: `${s.label} ${s.text}`, text: '구현 완료 보고 전의 결과여서 완료 근거로 쓰이지 않음', rec: s.current && s.current.record_id });
       if (s.current && s.current.against && s.current.against.mismatch && t.status !== 'done') issues.push({ tone: 'hold', ic: 'redo', label: `${s.label} ${s.text}`, text: `검증한 코드 변경 번호 <code>${esc(s.current.against.commit.slice(0, 10))}</code>가 구현 보고의 <code>${esc(s.current.against.impl_commit.slice(0, 10))}</code>와 다름`, rec: s.current.record_id });
@@ -589,7 +589,7 @@
       if (s.requested_to) lines.push(`<p class="sg-by">${nm(s.requested_to)} 님에게 ${s.state === 'none' ? '' : '다시 '}요청됨</p>`);
       if (s.current && s.state === 'fail') lines.push(`<p class="sg-why">${esc(s.current.summary)}</p>`);
       if (s.current) lines.push(`<div class="sg-ev">${evFold(proofTag(s.current), proofText(s.current))}${offTag(s.current)} <button class="link" data-act="goto" data-v="rec-${s.current.record_id}">기록 보기</button></div>`);
-      if (s.previous) lines.push(`<p class="sg-prev">${s.previous.void_reason ? `<b>직전 ‘${esc(s.previous.text)}’ 결과는 효력 없음</b>` : s.previous.was_void ? `종전 기준(${s.previous.version}차)의 ‘${esc(s.previous.text)}’ 결과는 그 뒤 구현이 다시 보고되어 효력이 없었음` : `종전 기준(${s.previous.version}차)에서는 ${esc(s.previous.text)}`} <button class="link" data-act="goto" data-v="rec-${s.previous.record_id}">기록 보기</button></p>`);
+      if (s.previous) lines.push(`<p class="sg-prev">${s.previous.void_reason ? `<b>직전 ‘${esc(s.previous.text)}’ 결과는 효력 없음</b>` : s.previous.was_void ? `종전 기준(${s.previous.version}차)의 ‘${esc(s.previous.text)}’ 결과는 효력 없음` : `종전 기준(${s.previous.version}차)에서는 ${esc(s.previous.text)}`} <button class="link" data-act="goto" data-v="rec-${s.previous.record_id}">기록 보기</button></p>`);
       const open = part === 'verify' || !!(S.ui.stages && S.ui.stages[s.key]);
       return { lines, open };
     };

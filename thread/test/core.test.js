@@ -846,3 +846,19 @@ test('구현이 다시 보고되어 효력을 잃은 결과는 완료 조건이 
   assert.equal(t.stages[1].state, 'none');
   assert.equal(t.stages[1].previous.was_void, true);
 });
+
+test('검증자가 업무를 맡아 효력을 잃은 통과도 완료 조건이 바뀐 뒤 통과였던 것으로 읽히지 않는다', () => {
+  const s = mk(), who = s.tasks.t6.assignee_id;
+  const i1 = send(s, who, 'POST', 'tasks/t6/records', { kind: 'impl', body: '구현', criteria_version: 1, proof: { commit: 'aaaaaaa' } }, 'a');
+  const v = send(s, 'u_jisu1', 'POST', 'tasks/t6/records', { kind: 'func', outcome: 'pass', body: '확인', evidence: 'x', criteria_version: 1, seen_impl: i1.body.saved.record_id }, 'b');
+  assert.equal(v.status, 200);
+  const h = send(s, who, 'POST', 'tasks/t6/records', { kind: 'note', body: '넘긴다', rev: s.tasks.t6.rev, handoff: { next_owner_id: 'u_jisu1', next_action: '이어서 한다', purpose: 'work' } }, 'c');
+  assert.equal(h.status, 200);
+  let t = get(s, 'u_jisu1', 'tasks/t6').body.task;
+  assert.equal(t.stages[1].state, 'redo');
+  const p = send(s, 'u_jisu1', 'PATCH', 'tasks/t6', { rev: t.rev, fields: { done_criteria: ['새 조건'] } }, 'd');
+  assert.equal(p.status, 200);
+  t = get(s, 'u_jisu1', 'tasks/t6').body.task;
+  assert.equal(t.stages[1].previous.was_void, true);
+  assert.equal(t.records.find((r) => r.id === v.body.saved.record_id).void, true);
+});
