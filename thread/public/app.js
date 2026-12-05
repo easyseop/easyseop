@@ -263,12 +263,10 @@
       const ms = p.progress.milestones, ci = ms.findIndex((m) => m.state === 'current'), mc = myCount(p.id);
       return `<li><a class="proj" href="#project-${p.id}">
         <span class="proj-top"><b>${esc(p.name)}</b><span class="count"><b>${p.progress.done}</b>/${p.progress.total} 완료</span></span>
-        ${track(p.progress, p.detail)}
-        <span class="seg-names" aria-label="중간 목표">${ms.map((m, i) => `<span class="sn ms-${m.state}" style="--n:${Math.max(1, m.total)}" title="중간 목표 ${i + 1}: ${esc(m.title)} — ${m.total}개 중 ${m.done}개 완료"><i>${i + 1}</i></span>`).join('')}<i class="goal-gap" aria-hidden="true"></i></span>
-        <span class="proj-now">${ci >= 0 ? `<span class="now-line"><b class="here">현재 위치</b><span class="now-name"><i>${ci + 1}</i>${esc(ms[ci].title)}</span></span>` : ''}${ci < 0 ? `<span class="step off">${p.progress.total && p.progress.done === p.progress.total ? '요구사항 모두 완료' : '진행 중인 중간 목표 없음'}</span>` : ''}
-          ${p.blocked ? `<span class="chip st-blocked">${icon('blocked')}막힘 ${p.blocked}</span>` : ''}${mc ? `<span class="chip mine-n">처리할 업무 ${mc}</span>` : ''}</span></a></li>`;
+        <span class="stagebar" role="img" aria-label="${esc(ms.map((m, i) => `${i + 1}단계 ${m.title}: ${m.total}개 중 ${m.done}개 완료`).join(', '))}">${ms.map((m) => `<i class="sb ms-${m.state}" style="--n:${Math.max(1, m.total)};--f:${m.total ? Math.round((m.done / m.total) * 100) : 0}%"></i>`).join('')}</span>
+        <span class="proj-now">${ci >= 0 ? `<span class="now-name"><b>${ci + 1}단계</b><small>/ ${ms.length}</small>${esc(ms[ci].title)}</span>` : `<span class="now-name off">${p.progress.total && p.progress.done === p.progress.total ? '요구사항 모두 완료' : '진행 중인 중간 목표 없음'}</span>`}
+          <span class="proj-flags">${p.blocked ? `<span class="pf bad">막힘 ${p.blocked}</span>` : ''}${mc ? `<span class="pf mine">내 업무 ${mc}</span>` : ''}</span></span></a></li>`;
     }).join('');
-    const legend = `<span class="legend" aria-hidden="true">${['done', 'doing', 'blocked', 'hold', 'todo'].map((k) => `<span>${icon(k)}${STATUS[k]}</span>`).join('')}</span>`;
     const decSec = `<section class="dec-sec" aria-labelledby="h-dec"><h2 id="h-dec">판단 대기 <span class="num">${h.decisions.length}</span></h2>
             <ul class="decides">${h.decisions.map(decideItem).join('')}</ul></section>`;
     const handSec = `<section aria-labelledby="h-hand"><h2 id="h-hand">인계받은 업무 <span class="num">${h.handoffs.length}</span></h2>
@@ -279,7 +277,7 @@
         <div class="col" ${n ? '' : 'hidden'}>
           ${h.decisions.length ? decSec : ''}${n ? handSec : ''}
         </div>
-        <aside class="col"><section aria-labelledby="h-proj"><header class="row"><h2 id="h-proj">내 프로젝트</h2>${proj ? legend : ''}</header>
+        <aside class="col"><section aria-labelledby="h-proj"><header class="row"><h2 id="h-proj">내 프로젝트</h2></header>
           ${proj ? `<ul class="projs">${proj}</ul>` : empty('참여 중인 프로젝트가 없습니다', '구성원으로 추가되면 여기에 보입니다.')}</section></aside>
       </div>`;
   }

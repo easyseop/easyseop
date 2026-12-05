@@ -933,3 +933,23 @@ li.sg { background: none; border: 0; color: var(--ink); }
   /* 진척 지도는 옆으로 밀 수 있다는 것을 오른쪽 옅어짐으로 알린다. */
   .map-panel .map { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 32px), transparent); }
 }
+
+/* 2026-12-05 홈의 프로젝트 카드를 덜어 냈다(사용자: "너무 정신사납다").
+   카드가 답하는 물음은 둘뿐이다: 어디쯤 왔나, 내가 볼 것이 있나. 요구사항 하나하나의 상태는 프로젝트 화면의 몫이다.
+   단계마다 막대 한 칸, 채워진 만큼이 끝난 요구사항. 지금 단계만 실 색. */
+.proj { display: grid; gap: 9px; }
+.stagebar { display: flex; gap: 4px; width: 100%; }
+.sb { flex: var(--n, 1) 1 0; height: 6px; border-radius: 3px; background: rgb(23 24 43 / .1); position: relative; overflow: hidden; }
+.sb::after { content: ''; position: absolute; inset: 0 auto 0 0; width: var(--f, 0%); border-radius: 3px; background: rgb(23 24 43 / .45); }
+.sb.ms-current { background: var(--thread-soft); }
+.sb.ms-current::after { background: var(--thread); min-width: 6px; }
+.proj-now { display: flex; align-items: baseline; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; font-size: 13px; color: var(--ink-2); }
+.proj-now .now-name { display: inline; min-width: 0; font-weight: 500; color: var(--ink-2); }
+.proj-now .now-name b { font-weight: 700; color: var(--thread-ink); margin-right: 3px; }
+.proj-now .now-name small { color: var(--ink-3); font-size: 12px; margin-right: 8px; }
+.proj-now .now-name.off { color: var(--ink-3); }
+.proj-flags { display: inline-flex; gap: 10px; margin-left: auto; font-size: 12.5px; font-weight: 650; white-space: nowrap; }
+.pf.bad { color: var(--bad, #b3261e); }
+.pf.mine { color: var(--thread-ink); }
+.pf + .pf::before { content: '·'; margin-right: 10px; color: var(--ink-3); font-weight: 400; }
+.proj-top .count { font-size: 13px; color: var(--ink-3); } .proj-top .count b { color: var(--ink); font-weight: 700; }
