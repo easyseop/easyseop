@@ -330,11 +330,11 @@
     const mapOpen = `<section class="panel map-panel" aria-label="진척">`;
     const map0 = `
         <div class="map-ends"><span><small>시작</small>${esc(p.start)}</span><span><small>최종 목표</small>${esc(p.finish)}</span></div>
-        <ol class="map">${p.milestones.map((m, i) => {
+        <ol class="map" style="--cols:${p.milestones.length}">${p.milestones.map((m, i) => {
           const d = m.requirements.filter((r) => r.status === 'done').length, st = stateOf(m);
-          return `<li class="mcol ms-${st}"><div class="seg ms-${st}">${m.requirements.map((r) => `<button class="bd bd-${r.status}" style="--i:${bi++}" data-act="goto" data-v="req-${r.id}" title="${esc(r.title)} · ${STATUS[r.status]}" aria-label="${esc(r.title)}, ${STATUS[r.status]}">${icon(r.status)}</button>`).join('')}</div>
+          return `<li class="mcol ms-${st}" style="--n:${Math.max(1, m.requirements.length)}"><i class="sb ms-${st}" style="--f:${m.requirements.length ? Math.round((d / m.requirements.length) * 100) : 0}%" aria-hidden="true"></i>
             <button class="mlabel" data-act="goto" data-v="mile-${m.id}"><i class="no"><span class="sr">중간 목표 </span>${i + 1}</i><b>${esc(m.title)}</b><span class="cnt"><small>요구사항</small> ${d}/${m.requirements.length}${st === 'current' ? ' <em class="now">현재 위치</em>' : ''}</span></button></li>`;
-        }).join('')}<li class="map-goal" aria-hidden="true"><i class="goal"></i></li></ol>`;
+        }).join('')}</ol>`;
     // 브리핑: 들어오자마자 두 가지를 답한다 — 성공 조건까지 얼마나 남았나, 마지막으로 본 뒤 무엇이 달라졌나.
     // 문장은 지어 쓰지 않고 기록에서 계산한 것만 적는다.
     const hm = S.home, sc = hm && hm.since;
@@ -366,7 +366,7 @@
       <div class="filters" role="group" aria-label="상태로 걸러 보기"><span class="lv-name">요구사항</span>
         <button class="fbtn ${f === 'all' ? 'on' : ''}" aria-pressed="${f === 'all'}" data-act="filter" data-v="all">전체 ${all.length}</button>
         ${counts.map(([k, c]) => `<button class="fbtn ${f === k ? 'on' : ''} ${c ? '' : 'zero'}" aria-pressed="${f === k}" data-act="filter" data-v="${k}">${icon(k)}${STATUS[k]} ${c}</button>`).join('')}
-        <span class="rs-key" aria-hidden="true">${['pass', 'part', 'fail', 'redo', 'none', 'na'].map((k) => `<span class="rs-ex"><i class="rs-d rs-${k}"></i>${SG_WORD[k]}</span>`).join('')}<span class="rs-order">구현 → 제3자 기능 검증 → 실사용자 검증 → 운영 배포</span></span></div>
+        <details class="rs-help"><summary>검증 단계 표시 보기</summary><span class="rs-key">${['pass', 'part', 'fail', 'redo', 'none', 'na'].map((k) => `<span class="rs-ex"><i class="rs-d rs-${k}"></i>${SG_WORD[k]}</span>`).join('')}<span class="rs-order">칸 순서: 구현 → 제3자 기능 검증 → 실사용자 검증 → 운영 배포</span></span></details></div>
       <div class="spine">${miles}</div>
       ${f !== 'all' && !all.some(show) ? `<div class="empty"><b>${STATUS[f]} 상태인 요구사항이 없습니다</b><p><button class="btn" data-act="filter" data-v="all">전체 보기</button></p></div>` : ''}
       <details class="later" ${focus && p.later.some((r) => r.id === focus) ? 'open' : ''}><summary>후순위 요구사항 ${p.later.length}개 <span>현재 범위 외 · 진척에서 제외</span></summary>

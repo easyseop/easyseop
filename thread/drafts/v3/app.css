@@ -953,3 +953,25 @@ li.sg { background: none; border: 0; color: var(--ink); }
 .pf.mine { color: var(--thread-ink); }
 .pf + .pf::before { content: '·'; margin-right: 10px; color: var(--ink-3); font-weight: 400; }
 .proj-top .count { font-size: 13px; color: var(--ink-3); } .proj-top .count b { color: var(--ink); font-weight: 700; }
+
+/* 2026-12-06 프로젝트 화면도 같은 기준으로 덜어 냈다: 맨 위 지도는 단계 막대(홈 카드와 같은 모양), 요구사항 하나하나는 아래 목록이 보인다.
+   검증 단계 표시의 풀이는 늘 떠 있지 않고 눌러서 본다. */
+.map { gap: 6px; }
+.mcol { flex: var(--n, 1) 1 0; }
+.mcol > .sb { display: block; width: 100%; flex: none; height: 6px; margin: 10px 0 4px; }
+.mlabel { padding-left: 0; }
+.rs-help { margin-left: auto; font-size: 12px; color: var(--ink-3); position: relative; }
+.rs-help > summary { cursor: pointer; list-style: none; text-decoration: underline dotted; text-underline-offset: 3px; }
+.rs-help > summary::-webkit-details-marker { display: none; }
+.rs-help[open] { flex: 1 1 100%; }
+.rs-help[open] > summary { text-align: right; }
+.rs-help .rs-key { display: flex; margin: 8px 0 0; justify-content: flex-end; }
+
+/* 폰: 지도는 옆으로 밀지 않는다. 막대는 한 줄에 모두 보이고, 이름은 지금 단계 것만 그 아래 한 줄로 둔다(나머지 이름은 바로 아래 목록에 있다). */
+@media (max-width: 620px) {
+  .map-panel .map { display: grid; grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); gap: 4px 4px; overflow: visible; -webkit-mask-image: none; mask-image: none; min-width: 0; width: 100%; }
+  .map .mcol { display: contents; }
+  .map .mcol > .sb { grid-row: 1; margin: 8px 0 2px; }
+  .map .mcol .mlabel { display: none; }
+  .map .mcol.ms-current .mlabel { display: grid; grid-row: 2; grid-column: 1 / -1; padding: 4px 0 0; }
+}
