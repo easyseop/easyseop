@@ -19,7 +19,7 @@ const send = (s, u, method, path, body, key) => {
 test('같은 요청 키로 다시 보내면 기록은 한 건만 남는다', () => {
   const s = mk();
   const before = s.records.length;
-  const body = { kind: 'note', body: '점주 2명 수신 확인', evidence: '문자 회신' };
+  const body = { kind: 'note', body: '팀장 2명 수신 확인', evidence: '팀장 회신' };
   const a = send(s, 'u_me', 'POST', 'tasks/t4/records', body, 'k1');
   const b = send(s, 'u_me', 'POST', 'tasks/t4/records', body, 'k1');
   assert.equal(a.status, 200); assert.equal(b.status, 200);
@@ -39,7 +39,7 @@ test('열람이 제한된 업무는 구성원에게도 없는 업무처럼 보�
   assert.equal(get(s, 'u_jisu2', 'tasks/t11').status, 200);
   assert.equal(send(s, 'u_me', 'POST', 'tasks/t11/records', { kind: 'note', body: 'x' }, 'k').status, 404);
   const all = JSON.stringify([get(s, 'u_me', 'home'), get(s, 'u_me', 'projects/p2'), get(s, 'u_me', 'search', { q: '급여' }), get(s, 'u_me', 'search', { q: '예외' })]);
-  assert.ok(!all.includes('급여성 정산 예외 내역'));
+  assert.ok(!all.includes('관리자 권한 예외 계정 내역'));
   assert.ok(!all.includes('"t11"'));
 });
 
@@ -285,7 +285,7 @@ test('바뀐 것이 100건을 넘어도 전부 나오고, 인계 문구에 소�
   const h = get(s, 'u_me', 'home').body;
   assert.equal(h.since.changes.length, h.since.total);
   send(s, 'u_me', 'PATCH', 'tasks/t10', { rev: s.tasks.t10.rev, fields: { next_owner_id: 'u_jisu2' } }, 'x');
-  assert.ok(s.changes[s.changes.length - 1].text.includes('김지수(재무팀)'));
+  assert.ok(s.changes[s.changes.length - 1].text.includes('김지수(정보보안팀)'));
   assert.equal(send(s, 'u_me', 'POST', 'home/seen', { until: '2026-11-28 05:00' }, 'y').status, 422);
 });
 
@@ -367,7 +367,7 @@ test('단순 메모는 변경 목록에 올라가지 않고, 인계와 검증 �
   assert.equal(s.changes.length, n0);
   send(s, 'u_dev', 'POST', 'tasks/t6/records', { kind: 'note', body: '끝', rev: s.tasks.t6.rev, handoff: { next_owner_id: 'u_new', next_action: '확인', purpose: 'review' } }, 'b');
   assert.equal(s.changes.length, n0 + 1);
-  assert.ok(s.changes[s.changes.length - 1].text.startsWith('이하람(매장운영팀) 님에게'));
+  assert.ok(s.changes[s.changes.length - 1].text.startsWith('이하람(시스템운영팀) 님에게'));
 });
 
 // ── AI 기록 도구가 쓰는 창구
@@ -665,7 +665,7 @@ test('메모만 남기면 다음 조치와 다음 조치 담당자가 그대로�
   const s = mk();
   const r = send(s, 'u_me', 'POST', 'tasks/t4/records', { kind: 'note', body: '강남점 점주 수신 확인' }, 'keep-1');
   assert.equal(r.status, 200);
-  assert.ok(r.body.saved.summary.includes('다음 조치와 다음 조치 담당자 한서윤(제품기획팀) 님은 그대로입니다.'));
+  assert.ok(r.body.saved.summary.includes('다음 조치와 다음 조치 담당자 한서윤(플랫폼기획팀) 님은 그대로입니다.'));
   assert.equal(r.body.task.next_owner.id, 'u_me');
   // 넘기는 저장에는 그 문장이 붙지 않는다.
   const t = r.body.task;
@@ -679,7 +679,7 @@ test('완료 조건을 바꾸면 저장 전 안내(다시 쓰일 다음 조치)�
   let t = get(s, 'u_me', 'tasks/t4').body.task;
   assert.equal(t.next_if_criteria_change, null); // 사람이 쓴 다음 조치는 시스템이 다시 쓰지 않는다
   send(s, 'u_me', 'POST', 'tasks/t4/records', { kind: 'note', body: '검수 요청', rev: t.rev, handoff: { next_owner_id: 'u_jisu1', next_action: '결과를 검수하고 검수 결과를 기록한다', purpose: 'review' } }, 'cc-1');
-  const p = send(s, 'u_jisu1', 'POST', 'tasks/t4/records', { kind: 'func', outcome: 'pass', body: '수신 확인 두 건을 봤다', evidence: '문자 회신 2건', criteria_version: 1 }, 'cc-2');
+  const p = send(s, 'u_jisu1', 'POST', 'tasks/t4/records', { kind: 'func', outcome: 'pass', body: '수신 확인 두 건을 봤다', evidence: '팀장 회신 2건', criteria_version: 1 }, 'cc-2');
   assert.equal(p.status, 200);
   t = get(s, 'u_me', 'tasks/t4').body.task;
   assert.equal(t.next_action, '제3자 검수 통과를 확인하고 업무를 완료 처리한다');

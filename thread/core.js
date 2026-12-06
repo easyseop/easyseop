@@ -31,11 +31,11 @@
     const ago = (h) => new Date(t0 - h * 3600e3).toISOString();
     const users = {};
     [
-      ['u_me', '한서윤', 'human', '제품기획팀'],
+      ['u_me', '한서윤', 'human', '플랫폼기획팀'],
       ['u_dev', '박도현', 'human', '플랫폼개발팀'],
-      ['u_jisu1', '김지수', 'human', '디자인팀'],
-      ['u_jisu2', '김지수', 'human', '재무팀'],
-      ['u_new', '이하람', 'human', '매장운영팀'],
+      ['u_jisu1', '김지수', 'human', '품질관리팀'],
+      ['u_jisu2', '김지수', 'human', '정보보안팀'],
+      ['u_new', '이하람', 'human', '시스템운영팀'],
       ['ai_claude', 'Claude', 'ai', 'AI · 구현'],
       ['ai_codex', 'Codex', 'ai', 'AI · 검증'],
       ['ai_verifier', '제3자 검증자', 'ai', 'AI · 독립 검증'],
@@ -43,48 +43,48 @@
 
     const projects = [
       {
-        id: 'p1', name: '예약 알림 개편',
-        goal: '예약 고객이 알림을 받고 직접 변경·취소할 수 있게 해 노쇼율을 12%에서 6%로 낮춘다',
-        start: '노쇼율 12%', finish: '노쇼율 6%',
+        id: 'p1', name: '배포 절차 개편',
+        goal: '개발팀이 직접 배포하고 문제가 생기면 바로 되돌릴 수 있게 해 배포 실패율을 12%에서 6%로 낮춘다',
+        start: '배포 실패율 12%', finish: '배포 실패율 6%',
         members: ['u_me', 'u_dev', 'u_jisu1', 'u_jisu2', 'u_new', 'ai_claude', 'ai_codex'],
         milestones: [
-          { id: 'm1', title: '알림이 제때 도착한다', requirements: [
-            { id: 'r1', title: '예약 24시간 전과 2시간 전에 알림을 보낸다' },
-            { id: 'r2', title: '카카오 알림톡이 실패하면 문자로 대신 보낸다' },
+          { id: 'm1', title: '문제 있는 변경을 미리 걸러 낸다', requirements: [
+            { id: 'r1', title: '배포 전에 자동 시험과 설정 검사를 거친다' },
+            { id: 'r2', title: '새 버전을 일부 서버에 먼저 내보내고 이상이 없을 때만 넓힌다' },
           ] },
-          { id: 'm2', title: '고객이 직접 변경·취소한다', requirements: [
-            { id: 'r3', title: '알림 안의 링크로 로그인 없이 예약을 변경한다' },
-            { id: 'r4', title: '취소할 때 위약금을 미리 안내한다' },
-            { id: 'r5', title: '변경·취소 결과를 매장 관리자에게 알린다' },
+          { id: 'm2', title: '개발팀이 직접 배포하고 되돌린다', requirements: [
+            { id: 'r3', title: '개발팀이 운영팀에 요청하지 않고 배포를 직접 되돌린다' },
+            { id: 'r4', title: '배포하기 전에 배포 금지 시간인지 미리 안내한다' },
+            { id: 'r5', title: '배포·되돌리기 결과를 서비스 담당자에게 알린다' },
           ] },
           { id: 'm3', title: '효과를 확인한다', requirements: [
-            { id: 'r6', title: '매장별 노쇼율을 개편 전후로 비교한다' },
-            { id: 'r7', title: '매장 2곳에서 2주간 시범 운영한다' },
+            { id: 'r6', title: '서비스별 배포 실패율을 개편 전후로 비교한다' },
+            { id: 'r7', title: '개발팀 2곳에서 2주간 시범 운영한다' },
           ] },
         ],
         later: [
-          { id: 'r8', title: '알림 문구를 두 가지로 나눠 효과를 비교한다', own_status: 'hold', note: '시범 운영 결과가 나온 뒤 다시 검토' },
-          { id: 'r9', title: '영어·중국어 알림을 지원한다', own_status: 'hold', note: '외국인 예약 비율 3% 미만. 다음 분기 검토' },
+          { id: 'r8', title: '먼저 내보내는 서버 비율을 서비스마다 다르게 정한다', own_status: 'hold', note: '시범 운영 결과가 나온 뒤 다시 검토' },
+          { id: 'r9', title: '데이터베이스 구조 변경도 함께 되돌린다', own_status: 'hold', note: '구조 변경이 든 배포는 전체의 3% 미만. 다음 분기 검토' },
         ],
       },
       {
-        id: 'p2', name: '정산 리포트 자동화',
-        goal: '매달 3일 걸리던 매장 정산 리포트를 하루 안에 검수까지 끝낸다',
+        id: 'p2', name: '정기 점검 자동화',
+        goal: '매달 3일 걸리던 서버 정기 점검 보고서를 하루 안에 검수까지 끝낸다',
         start: '수작업 3일', finish: '하루 안에 확정',
         members: ['u_me', 'u_dev', 'u_jisu1', 'u_jisu2', 'ai_codex'],
         milestones: [
           { id: 'm21', title: '초안이 자동으로 만들어진다', requirements: [
-            { id: 'r21', title: '매출·환불 데이터를 매일 모은다' },
-            { id: 'r22', title: '정산 리포트 초안을 자동으로 만든다' },
+            { id: 'r21', title: '서버 상태와 계정 변경 기록을 매일 모은다' },
+            { id: 'r22', title: '정기 점검 보고서 초안을 자동으로 만든다' },
           ] },
           { id: 'm22', title: '검수하고 확정한다', requirements: [
-            { id: 'r23', title: '환불·부분취소가 두 번 집계되지 않는지 검수한다' },
-            { id: 'r24', title: '급여성 정산 예외를 따로 검토한다' },
-            { id: 'r25', title: '확정본을 매장에 보낸다' },
+            { id: 'r23', title: '점검 대상에서 빠진 서버가 없는지 검수한다' },
+            { id: 'r24', title: '관리자 권한 예외 계정을 따로 검토한다' },
+            { id: 'r25', title: '확정본을 서비스 담당 팀에 보낸다' },
           ] },
         ],
         later: [
-          { id: 'r26', title: '매장의 정산 문의에 자동으로 답한다', own_status: 'hold', note: '확정본 발송이 안정된 뒤 검토' },
+          { id: 'r26', title: '점검에서 나온 조치 요청을 담당 팀 업무로 자동 등록한다', own_status: 'hold', note: '확정본 발송이 안정된 뒤 검토' },
         ],
       },
     ];
@@ -104,104 +104,104 @@
       }
     };
 
-    T({ id: 't1', project_id: 'p1', requirement_id: 'r1', title: '알림 발송 시각을 예약 24시간 전·2시간 전으로 맞춘다',
-      status: 'done', assignee_id: 'ai_claude', goal: '고객이 예약을 잊지 않게 한다',
-      done_criteria: ['예약 24시간 전과 2시간 전에 각각 한 번 발송된다', '이미 취소된 예약에는 발송되지 않는다'],
+    T({ id: 't1', project_id: 'p1', requirement_id: 'r1', title: '배포 앞 단계에 자동 시험과 설정 검사를 넣는다',
+      status: 'done', assignee_id: 'ai_claude', goal: '문제가 있는 변경이 운영에 나가지 않게 한다',
+      done_criteria: ['자동 시험이나 설정 검사에 실패하면 배포가 시작되지 않는다', '검사를 통과한 변경은 사람 손을 거치지 않고 다음 단계로 넘어간다'],
       current_state: '운영에 배포되어 사용 중.', updated_at: ago(200) });
-    T({ id: 't2', project_id: 'p1', requirement_id: 'r2', title: '알림톡 실패 시 문자로 대신 보낸다',
-      status: 'done', assignee_id: 'ai_claude', goal: '알림톡을 못 받는 고객도 알림을 받게 한다',
-      done_criteria: ['알림톡 실패 후 1분 안에 문자가 발송된다', '같은 알림이 두 번 가지 않는다'],
+    T({ id: 't2', project_id: 'p1', requirement_id: 'r2', title: '서버 10%에 먼저 내보내는 단계를 추가한다',
+      status: 'done', assignee_id: 'ai_claude', goal: '문제가 생겨도 영향을 일부 사용자로 줄인다',
+      done_criteria: ['새 버전이 서버의 10%에 먼저 나간다', '오류율이 기준을 넘으면 1분 안에 멈추고 나머지 서버로 넓히지 않는다'],
       current_state: '운영에 배포되어 사용 중.', updated_at: ago(150) });
-    T({ id: 't3', project_id: 'p1', requirement_id: 'r3', title: '예약 변경 링크를 만들고 한 번만·24시간만 쓰이게 한다',
+    T({ id: 't3', project_id: 'p1', requirement_id: 'r3', title: '되돌리기 버튼을 만들고 서비스 담당자만·24시간 안에만 쓰이게 한다',
       status: 'doing', assignee_id: 'ai_claude', next_owner_id: 'ai_claude',
-      next_action: '만료 시각을 서버에서 다시 검사하도록 고치고 Codex에게 재검증을 요청한다',
-      goal: '고객이 매장에 전화하지 않고도 예약을 바꿀 수 있게 한다',
-      done_criteria: ['알림 안의 링크로 로그인 없이 예약 시간을 바꿀 수 있다', '변경하면 확인 문자가 온다', '링크는 한 번만 쓸 수 있고 24시간 뒤 만료된다'],
+      next_action: '시간 제한을 서버에서 다시 검사하도록 고치고 Codex에게 재검증을 요청한다',
+      goal: '개발팀이 운영팀을 기다리지 않고 문제를 바로 되돌릴 수 있게 한다',
+      done_criteria: ['배포 기록 화면의 버튼으로 운영팀 요청 없이 이전 버전으로 되돌릴 수 있다', '되돌리면 서비스 담당자에게 알림이 간다', '되돌리기는 서비스 담당자만 할 수 있고 배포 후 24시간이 지나면 막힌다'],
       criteria_version: 2,
       criteria_log: [
-        { version: 1, items: ['알림 안의 링크로 로그인 없이 예약 시간을 바꿀 수 있다', '변경하면 확인 문자가 온다'], at: ago(120), by: 'u_me' },
-        { version: 2, items: ['알림 안의 링크로 로그인 없이 예약 시간을 바꿀 수 있다', '변경하면 확인 문자가 온다', '링크는 한 번만 쓸 수 있고 24시간 뒤 만료된다'], at: ago(30), by: 'u_me' },
+        { version: 1, items: ['배포 기록 화면의 버튼으로 운영팀 요청 없이 이전 버전으로 되돌릴 수 있다', '되돌리면 서비스 담당자에게 알림이 간다'], at: ago(120), by: 'u_me' },
+        { version: 2, items: ['배포 기록 화면의 버튼으로 운영팀 요청 없이 이전 버전으로 되돌릴 수 있다', '되돌리면 서비스 담당자에게 알림이 간다', '되돌리기는 서비스 담당자만 할 수 있고 배포 후 24시간이 지나면 막힌다'], at: ago(30), by: 'u_me' },
       ],
-      current_state: '구현은 끝났지만 현행 기준(2차) 제3자 기능 검증에서 실패했다. 만료된 링크로도 예약이 변경된다.',
+      current_state: '구현은 끝났지만 현행 기준(2차) 제3자 기능 검증에서 실패했다. 24시간이 지난 배포도 되돌려진다.',
       rationale: [
-        { text: '보안 검토에서 링크가 유출되면 타인이 예약을 바꿀 수 있다는 지적이 나와 완료 조건에 만료를 추가했다', ref: { type: 'record', id: 'c3' } },
+        { text: '보안 검토에서 누구나 오래된 버전으로 되돌릴 수 있으면 이미 고친 보안 결함이 되살아난다는 지적이 나와 완료 조건에 담당자·시간 제한을 추가했다', ref: { type: 'record', id: 'c3' } },
       ],
       updated_at: ago(5) });
-    T({ id: 't4', track: 'check', project_id: 'p1', requirement_id: 'r3', title: '시범 매장 2곳에 예약 변경 링크 안내문을 전달한다',
+    T({ id: 't4', track: 'check', project_id: 'p1', requirement_id: 'r3', title: '시범 개발팀 2곳에 되돌리기 안내문을 전달한다',
       status: 'todo', assignee_id: 'u_me', next_owner_id: 'u_me',
-      next_action: '강남점·판교점 점주에게 안내문 v3을 보내고, 수신 확인을 이 업무에 기록한다',
-      goal: '시범 운영 전에 점주가 고객 문의에 답할 수 있게 한다',
-      done_criteria: ['강남점·판교점 점주가 안내문을 받았다', '두 점주의 수신 확인이 이 업무에 기록되어 있다'],
-      current_state: '안내문 초안 v3 완성. 디자인 검수 통과. 아직 발송 전.',
+      next_action: '주문개발팀·검색개발팀 팀장에게 안내문 v3을 보내고, 수신 확인을 이 업무에 기록한다',
+      goal: '시범 운영 전에 개발팀이 되돌리기를 언제 어떻게 쓰는지 알게 한다',
+      done_criteria: ['주문개발팀·검색개발팀 팀장이 안내문을 받았다', '두 팀장의 수신 확인이 이 업무에 기록되어 있다'],
+      current_state: '안내문 초안 v3 완성. 품질관리팀 검수 통과. 아직 발송 전.',
       rationale: [
-        { text: '안내문은 점주 5명 사전 인터뷰에서 가장 많이 나온 질문 3가지를 기준으로 썼다', ref: { type: 'material', id: 'mt1' } },
-        { text: '문구와 레이아웃은 디자인팀 검수를 통과했다', ref: { type: 'record', id: 'c7' } },
-        { text: '점주에게 직접 연락하는 일이라 발송은 사람이 맡는다', ref: { type: 'record', id: 'c8' } },
+        { text: '안내문은 개발자 5명 사전 인터뷰에서 가장 많이 나온 질문 3가지를 기준으로 썼다', ref: { type: 'material', id: 'mt1' } },
+        { text: '문구와 구성은 품질관리팀 검수를 통과했다', ref: { type: 'record', id: 'c7' } },
+        { text: '다른 팀에 협조를 구하는 일이라 발송은 사람이 맡는다', ref: { type: 'record', id: 'c8' } },
       ],
       handoff_from: 'ai_claude', handed_at: ago(2), updated_at: ago(2) });
-    T({ id: 't5', project_id: 'p1', requirement_id: 'r4', title: '취소 화면에 위약금 안내를 넣는다',
+    T({ id: 't5', project_id: 'p1', requirement_id: 'r4', title: '배포 화면에 배포 금지 시간 안내를 넣는다',
       status: 'blocked', assignee_id: 'ai_claude', next_owner_id: 'u_me',
-      next_action: '위약금 안내 기준을 결정한다',
-      blocked_reason: '매장마다 위약금 기준이 달라 안내할 금액을 정할 수 없다',
-      goal: '고객이 취소 전에 비용을 알고 결정하게 한다',
-      done_criteria: ['취소 버튼을 누르기 전에 위약금 안내가 보인다', '안내 금액이 정해진 기준과 일치한다'],
-      current_state: '취소 화면 틀은 구현됨. 안내할 금액 기준이 없어 멈춤.',
+      next_action: '배포 금지 시간 기준을 결정한다',
+      blocked_reason: '서비스마다 배포 금지 시간이 달라 안내할 시간을 정할 수 없다',
+      goal: '개발자가 배포 전에 지금 내보내도 되는지 알고 결정하게 한다',
+      done_criteria: ['배포 버튼을 누르기 전에 배포 금지 시간 안내가 보인다', '안내하는 시간이 정해진 기준과 일치한다'],
+      current_state: '배포 화면 틀은 구현됨. 안내할 시간 기준이 없어 멈춤.',
       rationale: [
-        { text: '14개 매장 중 11곳은 본사 표준 기준을 쓰고, 3곳만 자체 기준을 쓴다', ref: { type: 'material', id: 'mt4' } },
+        { text: '14개 서비스 중 11곳은 전사 공통 기준을 쓰고, 3곳만 자체 기준을 쓴다', ref: { type: 'material', id: 'mt4' } },
       ],
       decision: {
-        question: '위약금 안내 기준을 무엇으로 할까요?',
-        why: '고객 정책과 일정에 영향을 줍니다',
+        question: '배포 금지 시간 기준을 무엇으로 할까요?',
+        why: '배포 정책과 일정에 영향을 줍니다',
         owner_id: 'u_me', requested_by: 'ai_claude', requested_at: ago(9), recommended: 'a', unblocks: true,
         options: [
-          { id: 'a', label: '본사 표준 기준으로 안내한다', effect: '모든 매장에 같은 기준을 보여 준다. 추가 개발 없음. 자체 기준을 쓰는 3곳은 문의가 늘 수 있다.', next_action: '본사 표준 위약금 기준으로 안내 화면을 구현한다', next_owner_id: 'ai_claude' },
-          { id: 'b', label: '매장별 기준을 입력받아 안내한다', effect: '매장마다 정확한 금액을 보여 준다. 입력 화면 개발에 약 2주가 더 든다.', next_action: '매장별 위약금 입력 화면의 요구사항을 정리한다', next_owner_id: 'u_dev' },
-          { id: 'c', label: '금액 없이 위약금이 있을 수 있다고만 안내한다', effect: '가장 빨리 끝난다. 고객이 금액을 몰라 매장 문의가 늘 수 있다.', next_action: '금액 없는 위약금 안내 문구를 넣는다', next_owner_id: 'ai_claude' },
+          { id: 'a', label: '전사 공통 기준으로 안내한다', effect: '모든 서비스에 같은 시간을 보여 준다. 추가 개발 없음. 자체 기준을 쓰는 3곳은 문의가 늘 수 있다.', next_action: '전사 공통 배포 금지 시간으로 안내 화면을 구현한다', next_owner_id: 'ai_claude' },
+          { id: 'b', label: '서비스별 기준을 입력받아 안내한다', effect: '서비스마다 정확한 시간을 보여 준다. 입력 화면 개발에 약 2주가 더 든다.', next_action: '서비스별 배포 금지 시간 입력 화면의 요구사항을 정리한다', next_owner_id: 'u_dev' },
+          { id: 'c', label: '시간 없이 배포 금지 시간이 있을 수 있다고만 안내한다', effect: '가장 빨리 끝난다. 개발자가 시간을 몰라 운영팀 문의가 늘 수 있다.', next_action: '시간 없는 배포 금지 안내 문구를 넣는다', next_owner_id: 'ai_claude' },
         ],
         chosen: null, chosen_at: null,
       },
       updated_at: ago(9) });
-    T({ id: 't6', project_id: 'p1', requirement_id: 'r5', title: '예약이 바뀌면 매장 관리자에게 알림을 보낸다',
-      status: 'todo', assignee_id: 'u_dev', next_owner_id: 'u_dev', next_action: '알림을 받을 관리자 범위(점주만, 또는 직원 포함)를 정한다',
-      goal: '매장이 바뀐 예약을 놓치지 않게 한다', done_criteria: ['변경·취소 후 1분 안에 관리자 알림이 간다'],
+    T({ id: 't6', project_id: 'p1', requirement_id: 'r5', title: '배포나 되돌리기가 끝나면 담당자에게 가는 알림을 만든다',
+      status: 'todo', assignee_id: 'u_dev', next_owner_id: 'u_dev', next_action: '알림을 받을 범위(담당 팀장만, 또는 팀원 포함)를 정한다',
+      goal: '담당 팀이 자기 서비스에 생긴 변경을 놓치지 않게 한다', done_criteria: ['배포·되돌리기 후 1분 안에 담당자 알림이 간다'],
       current_state: '아직 시작하지 않음.', updated_at: ago(70) });
-    T({ id: 't8', track: 'check', project_id: 'p1', requirement_id: 'r7', title: '시범 운영 점검표를 새 화면 시안에 맞춰 고친다',
-      status: 'doing', assignee_id: 'u_jisu1', next_owner_id: 'u_jisu1', next_action: '점검표의 화면 캡처 4장을 새 시안으로 바꾼다',
-      goal: '점주가 점검표만 보고 시범 운영을 준비하게 한다', done_criteria: ['점검표의 모든 화면이 최신 시안과 같다'],
-      current_state: '점검표 문구는 확정. 화면 캡처만 이전 시안이다.',
+    T({ id: 't8', track: 'check', project_id: 'p1', requirement_id: 'r7', title: '시범 운영 점검표를 새 배포 화면에 맞춰 고친다',
+      status: 'doing', assignee_id: 'u_jisu1', next_owner_id: 'u_jisu1', next_action: '점검표의 화면 캡처 4장을 새 배포 화면으로 바꾼다',
+      goal: '개발팀이 점검표만 보고 시범 운영을 준비하게 한다', done_criteria: ['점검표의 모든 화면이 최신 배포 화면과 같다'],
+      current_state: '점검표 문구는 확정. 화면 캡처만 이전 화면이다.',
       handoff_from: 'u_me', handed_at: ago(26), updated_at: ago(26) });
-    T({ id: 't13', track: 'check', project_id: 'p1', requirement_id: 'r7', title: '시범 운영 매장 2곳의 시작 일정을 확정한다',
+    T({ id: 't13', track: 'check', project_id: 'p1', requirement_id: 'r7', title: '시범 운영 개발팀 2곳의 시작 일정을 확정한다',
       status: 'todo', assignee_id: 'u_new', next_owner_id: 'u_new',
-      next_action: '강남점·판교점 점주와 통화해 시작일을 12월 둘째 주 안에서 정하고 이 업무에 기록한다',
-      goal: '시범 운영을 12월 안에 시작한다', done_criteria: ['두 매장의 시작일이 정해졌다', '시작일이 이 업무에 기록되어 있다'],
-      current_state: '두 매장 모두 참여에 동의함. 시작일만 미정.',
-      rationale: [{ text: '두 점주 모두 12월 둘째 주가 가능하다고 답했다', ref: { type: 'record', id: 'c12' } }],
+      next_action: '주문개발팀·검색개발팀 팀장과 협의해 시작일을 12월 둘째 주 안에서 정하고 이 업무에 기록한다',
+      goal: '시범 운영을 12월 안에 시작한다', done_criteria: ['두 팀의 시작일이 정해졌다', '시작일이 이 업무에 기록되어 있다'],
+      current_state: '두 팀 모두 참여에 동의함. 시작일만 미정.',
+      rationale: [{ text: '두 팀장 모두 12월 둘째 주가 가능하다고 답했다', ref: { type: 'record', id: 'c12' } }],
       handoff_from: 'u_dev', handed_at: ago(8), updated_at: ago(8) });
-    T({ id: 't9', project_id: 'p1', requirement_id: 'r6', title: '매장별 노쇼율 비교 화면을 만든다',
+    T({ id: 't9', project_id: 'p1', requirement_id: 'r6', title: '서비스별 배포 실패율 비교 화면을 만든다',
       status: 'hold', assignee_id: 'u_dev', next_owner_id: 'u_dev', next_action: '데이터팀의 집계 기준이 확정되면 다시 시작한다',
-      blocked_reason: '데이터팀이 노쇼 집계 기준을 12월 중순에 확정할 예정',
-      goal: '개편 효과를 숫자로 확인한다', done_criteria: ['매장별로 개편 전후 노쇼율이 나란히 보인다'],
+      blocked_reason: '데이터팀이 배포 실패 집계 기준을 12월 중순에 확정할 예정',
+      goal: '개편 효과를 숫자로 확인한다', done_criteria: ['서비스별로 개편 전후 배포 실패율이 나란히 보인다'],
       current_state: '화면 구성안만 있음.', updated_at: ago(90) });
 
-    T({ id: 't20', project_id: 'p2', requirement_id: 'r21', title: '매출·환불 데이터를 매일 새벽에 모은다',
-      status: 'done', assignee_id: 'ai_codex', goal: '리포트가 항상 전날까지의 데이터를 쓰게 한다',
-      done_criteria: ['매일 06시 전에 전날 데이터가 들어온다'], current_state: '운영에 배포되어 사용 중.', updated_at: ago(300) });
-    T({ id: 't12', project_id: 'p2', requirement_id: 'r22', title: '정산 리포트 초안을 자동으로 만든다',
-      status: 'doing', assignee_id: 'ai_codex', next_owner_id: 'ai_codex', next_action: '남은 2단계(수수료 계산, 매장별 합계)를 구현한다',
-      goal: '사람이 표를 만드는 시간을 없앤다', done_criteria: ['초안의 매장별 합계가 수작업 리포트와 1원 단위까지 같다'],
+    T({ id: 't20', project_id: 'p2', requirement_id: 'r21', title: '서버 상태와 계정 변경 기록을 매일 새벽에 가져오는 작업을 만든다',
+      status: 'done', assignee_id: 'ai_codex', goal: '보고서가 항상 전날까지의 기록을 쓰게 한다',
+      done_criteria: ['매일 06시 전에 전날 기록이 들어온다'], current_state: '운영에 배포되어 사용 중.', updated_at: ago(300) });
+    T({ id: 't12', project_id: 'p2', requirement_id: 'r22', title: '점검 보고서 초안을 만드는 기능을 구현한다',
+      status: 'doing', assignee_id: 'ai_codex', next_owner_id: 'ai_codex', next_action: '남은 2단계(인증서 만료일 확인, 서비스별 요약)를 구현한다',
+      goal: '사람이 표를 만드는 시간을 없앤다', done_criteria: ['초안의 서버별 점검 결과가 수작업 보고서와 항목 하나까지 같다'],
       current_state: '5단계 중 3단계까지 구현. 연결이 끊겨 이후 진행은 확인되지 않았다.', updated_at: ago(3) });
     T({ id: 't10', track: 'check', project_id: 'p2', requirement_id: 'r23',
-      title: '10월 정산 리포트에서 환불·부분취소 건이 두 번 집계되는지 재무팀 기준으로 검수 항목을 정리한다',
+      title: '10월 정기 점검에서 새로 추가된 서버가 대상에서 빠졌던 일을 바탕으로 정보보안팀 기준의 검수 항목을 정리한다',
       status: 'todo', assignee_id: 'u_me', next_owner_id: 'u_me',
-      next_action: '재무팀 검수표 초안의 7개 항목 중 자동 검수로 바꿀 항목을 고른다',
+      next_action: '정보보안팀 검수표 초안의 7개 항목 중 자동 검수로 바꿀 항목을 고른다',
       goal: '검수를 사람 기억이 아니라 정해진 항목으로 한다',
       done_criteria: ['검수 항목이 목록으로 정리되어 있다', '각 항목에 자동·수동 여부가 적혀 있다'],
-      current_state: '재무팀이 검수표 초안(7개 항목)을 올림. 자동·수동 구분 전.',
-      rationale: [{ text: '10월 리포트에서 부분취소 4건이 두 번 집계된 사례가 있었다', ref: { type: 'material', id: 'mt5' } }],
+      current_state: '정보보안팀이 검수표 초안(7개 항목)을 올림. 자동·수동 구분 전.',
+      rationale: [{ text: '10월 점검에서 새로 추가된 서버 4대가 점검 대상에서 빠진 사례가 있었다', ref: { type: 'material', id: 'mt5' } }],
       handoff_from: 'u_jisu2', handed_at: ago(20), updated_at: ago(20) });
-    T({ id: 't11', track: 'check', project_id: 'p2', requirement_id: 'r24', title: '급여성 정산 예외 내역을 검토한다',
-      status: 'todo', assignee_id: 'u_jisu2', next_owner_id: 'u_jisu2', next_action: '11월 예외 6건의 지급 근거를 확인한다',
-      goal: '급여성 지급이 리포트에 섞이지 않게 한다', done_criteria: ['예외 6건의 근거가 확인되었다'],
+    T({ id: 't11', track: 'check', project_id: 'p2', requirement_id: 'r24', title: '관리자 권한 예외 계정 내역을 검토한다',
+      status: 'todo', assignee_id: 'u_jisu2', next_owner_id: 'u_jisu2', next_action: '11월 예외 6건의 승인 근거를 확인한다',
+      goal: '승인 근거가 없는 관리자 권한이 남지 않게 한다', done_criteria: ['예외 6건의 근거가 확인되었다'],
       current_state: '예외 6건 목록 확보.', restricted: ['u_jisu2', 'u_dev'],
       handoff_from: 'u_dev', handed_at: ago(12), updated_at: ago(12) });
 
@@ -299,57 +299,57 @@
     // proof: 다른 사람이 다시 확인할 수 있는 근거(커밋 번호, 시험 실행 결과). 없으면 서술만 있는 기록이다.
     const R = (id, task_id, author_id, kind, outcome, body, evidence, v, h, proof) =>
       records.push({ id, task_id, author_id, kind, outcome, body, evidence: evidence || '', proof: proof || null, criteria_version: v, at: ago(h) });
-    R('c20', 't1', 'ai_claude', 'impl', 'pass', '발송 시각 계산과 취소 예약 제외를 구현했다.', '시험 예약 40건 발송 기록', 1, 260);
-    R('c21', 't1', 'ai_codex', 'func', 'pass', '두 시각 모두 한 번씩만 발송됐고 취소 예약에는 발송되지 않았다.', '시험 예약 40건 중 40건 정상, 취소 예약 6건 미발송 확인', 1, 250, { commit: '4be19a2', test_passed: 46, test_total: 46 });
-    R('c22', 't1', 'u_new', 'field', 'pass', '강남점 실제 예약으로 3일간 확인했다.', '실제 예약 118건, 누락 0건', 1, 220);
-    R('c23', 't1', 'u_dev', 'deploy', 'pass', '전 매장 운영에 배포했다.', '배포 기록 2026-11-19', 1, 200);
-    R('c24', 't2', 'ai_claude', 'impl', 'pass', '알림톡 실패 응답을 받으면 문자로 다시 보내도록 구현했다.', '실패 응답 시험 15건', 1, 190);
-    R('c25', 't2', 'ai_codex', 'func', 'pass', '실패 후 평균 22초 안에 문자가 발송됐고 중복 발송은 없었다.', '시험 15건 중 15건 정상', 1, 180, { commit: '9c03d7e', test_passed: 15, test_total: 15 });
-    R('c26', 't2', 'u_new', 'field', 'pass', '알림톡 차단 고객 5명에게 실제로 문자가 도착했다.', '고객 5명 수신 확인', 1, 165);
-    R('c27', 't2', 'u_dev', 'deploy', 'pass', '전 매장 운영에 배포했다.', '배포 기록 2026-11-22', 1, 150);
-    R('c1', 't3', 'ai_claude', 'impl', 'pass', '변경 링크로 예약 시간을 바꾸는 흐름을 구현했다.', '변경 요청 시험 12건', 1, 50);
-    R('c2', 't3', 'ai_codex', 'func', 'pass', '링크로 변경하고 확인 문자를 받는 흐름이 정상이다.', '시험 예약 8건 중 8건 변경 성공', 1, 46);
-    R('c3', 't3', 'u_me', 'edit', null, '완료 조건을 바꿨다(1차 → 2차). 추가: 링크는 한 번만 쓸 수 있고 24시간 뒤 만료된다. 보안 검토 지적 반영.', '', 2, 30);
-    R('c4', 't3', 'ai_claude', 'impl', 'pass', '링크 1회 사용과 24시간 만료를 추가로 구현했다.', '만료·재사용 시험 6건', 2, 20, { commit: 'e71f0b4', test_passed: null, test_total: null });
-    R('c5', 't3', 'ai_codex', 'func', 'fail', '만료된 링크로 예약이 변경된다. 1회 사용 조건은 통과했다.', '만료 후 25시간 지난 링크 3건 중 3건이 동작(모두 거절되어야 정상). 사용한 링크 재사용 4건은 모두 거절됨.', 2, 5, { commit: 'e71f0b4', test_passed: 4, test_total: 7 });
-    R('c6', 't4', 'ai_claude', 'note', null, '안내문 초안 v3을 작성했다. 점주가 자주 묻는 질문 3가지에 대한 답을 넣었다.', '', 1, 6);
-    R('c7', 't4', 'u_jisu1', 'note', null, '문구와 레이아웃 검수 통과. 수정할 곳 없음.', '검수본: 안내문 초안 v3', 1, 3);
-    R('c8', 't4', 'ai_claude', 'handoff', null, '한서윤 님에게 인계한다. 점주에게 직접 연락하는 일이라 발송은 사람이 맡는다.', '', 1, 2);
-    R('c9', 't5', 'ai_claude', 'note', null, '매장별 위약금 기준을 조사했다. 기준이 통일되어 있지 않아 안내 금액을 정할 수 없다. 결정을 요청한다.', '14개 매장 조사표', 1, 9);
-    R('c12', 't13', 'u_dev', 'handoff', null, '이하람 님에게 인계한다. 두 점주 모두 12월 둘째 주가 가능하다고 답했다. 날짜 확정 통화만 남았다.', '11월 26일 통화 메모', 1, 8);
+    R('c20', 't1', 'ai_claude', 'impl', 'pass', '배포 앞 단계에 자동 시험과 설정 검사를 구현했다.', '시험 배포 40건 실행 기록', 1, 260);
+    R('c21', 't1', 'ai_codex', 'func', 'pass', '검사에 실패한 변경은 배포가 시작되지 않았고, 통과한 변경은 모두 다음 단계로 넘어갔다.', '정상 변경 40건 중 40건 진행, 결함을 넣은 변경 6건 모두 차단 확인', 1, 250, { commit: '4be19a2', test_passed: 46, test_total: 46 });
+    R('c22', 't1', 'u_new', 'field', 'pass', '주문 서비스의 실제 배포로 3일간 확인했다.', '실제 배포 18건, 잘못 막힌 배포 0건', 1, 220);
+    R('c23', 't1', 'u_dev', 'deploy', 'pass', '전체 서비스 운영에 배포했다.', '배포 기록 2026-11-19', 1, 200);
+    R('c24', 't2', 'ai_claude', 'impl', 'pass', '서버 10%에 먼저 내보내고 오류율이 기준을 넘으면 멈추도록 구현했다.', '오류를 넣은 시험 배포 15건', 1, 190);
+    R('c25', 't2', 'ai_codex', 'func', 'pass', '오류율이 기준을 넘은 뒤 평균 22초 안에 멈췄고 나머지 서버로 넓혀진 배포는 없었다.', '시험 15건 중 15건 정상', 1, 180, { commit: '9c03d7e', test_passed: 15, test_total: 15 });
+    R('c26', 't2', 'u_new', 'field', 'pass', '실제 배포 5건이 서버 10%를 거친 뒤 전체로 나갔다.', '실제 배포 5건 확인', 1, 165);
+    R('c27', 't2', 'u_dev', 'deploy', 'pass', '전체 서비스 운영에 배포했다.', '배포 기록 2026-11-22', 1, 150);
+    R('c1', 't3', 'ai_claude', 'impl', 'pass', '되돌리기 버튼으로 이전 버전을 다시 내보내는 흐름을 구현했다.', '되돌리기 시험 12건', 1, 50);
+    R('c2', 't3', 'ai_codex', 'func', 'pass', '버튼으로 되돌리고 담당자가 알림을 받는 흐름이 정상이다.', '시험 배포 8건 중 8건 되돌리기 성공', 1, 46);
+    R('c3', 't3', 'u_me', 'edit', null, '완료 조건을 바꿨다(1차 → 2차). 추가: 되돌리기는 서비스 담당자만 할 수 있고 배포 후 24시간이 지나면 막힌다. 보안 검토 지적 반영.', '', 2, 30);
+    R('c4', 't3', 'ai_claude', 'impl', 'pass', '담당자 제한과 24시간 제한을 추가로 구현했다.', '권한·시간 제한 시험 6건', 2, 20, { commit: 'e71f0b4', test_passed: null, test_total: null });
+    R('c5', 't3', 'ai_codex', 'func', 'fail', '24시간이 지난 배포가 되돌려진다. 담당자 제한 조건은 통과했다.', '배포 후 25시간 지난 배포 3건 중 3건이 되돌려짐(모두 거절되어야 정상). 담당자가 아닌 계정의 되돌리기 4건은 모두 거절됨.', 2, 5, { commit: 'e71f0b4', test_passed: 4, test_total: 7 });
+    R('c6', 't4', 'ai_claude', 'note', null, '안내문 초안 v3을 작성했다. 개발자가 자주 묻는 질문 3가지에 대한 답을 넣었다.', '', 1, 6);
+    R('c7', 't4', 'u_jisu1', 'note', null, '문구와 구성 검수 통과. 수정할 곳 없음.', '검수본: 안내문 초안 v3', 1, 3);
+    R('c8', 't4', 'ai_claude', 'handoff', null, '한서윤 님에게 인계한다. 다른 팀에 협조를 구하는 일이라 발송은 사람이 맡는다.', '', 1, 2);
+    R('c9', 't5', 'ai_claude', 'note', null, '서비스별 배포 금지 시간을 조사했다. 기준이 통일되어 있지 않아 안내할 시간을 정할 수 없다. 결정을 요청한다.', '14개 서비스 조사표', 1, 9);
+    R('c12', 't13', 'u_dev', 'handoff', null, '이하람 님에게 인계한다. 두 팀장 모두 12월 둘째 주가 가능하다고 답했다. 날짜를 확정하는 협의만 남았다.', '11월 26일 회의 메모', 1, 8);
     R('c13', 't10', 'u_jisu2', 'handoff', null, '한서윤 님에게 인계한다. 검수표 초안 7개 항목을 올렸다. 자동으로 바꿀 항목을 골라 주면 된다.', '검수표 초안', 1, 20);
-    R('c14', 't12', 'ai_codex', 'note', null, '5단계 중 3단계(데이터 불러오기, 환불 차감, 부분취소 차감)를 구현했다.', '10월 데이터로 3단계까지 수작업 값과 일치', 1, 3);
+    R('c14', 't12', 'ai_codex', 'note', null, '5단계 중 3단계(기록 불러오기, 디스크·메모리 사용률 확인, 계정 변경 확인)를 구현했다.', '10월 기록으로 3단계까지 수작업 값과 일치', 1, 3);
     R('c15', 't20', 'ai_codex', 'impl', 'pass', '매일 05시 30분 수집을 구현했다.', '7일 연속 수집 기록', 1, 330);
     R('c16', 't20', 'u_dev', 'func', 'pass', '7일간 누락 없이 06시 전에 들어왔다.', '수집 기록 7일분', 1, 320);
-    R('c17', 't20', 'u_jisu2', 'field', 'pass', '재무팀이 실제 마감에 사용했다.', '10월 마감 사용', 1, 310);
+    R('c17', 't20', 'u_jisu2', 'field', 'pass', '정보보안팀이 실제 월간 점검에 사용했다.', '10월 점검 사용', 1, 310);
     R('c18', 't20', 'u_dev', 'deploy', 'pass', '운영에 배포했다.', '배포 기록 2026-11-12', 1, 300);
-    R('c19', 't11', 'u_dev', 'handoff', null, '김지수(재무팀) 님에게 인계한다. 예외 6건 목록을 첨부했다.', '', 1, 12);
+    R('c19', 't11', 'u_dev', 'handoff', null, '김지수(정보보안팀) 님에게 인계한다. 예외 6건 목록을 첨부했다.', '', 1, 12);
 
     Object.values(tasks).filter((t) => t.project_id === 'p0' && t.id !== 't100').forEach((t, i) =>
       R('c9' + i, t.id, 'ai_claude', 'impl', 'pass', '구현했다. 구현자의 자체 확인은 참고 자료이며 제3자 검증을 대신하지 않는다.', '자체 규칙 시험(test/core.test.js)', 1, 1, { commit: 'c951307', test_passed: 65, test_total: 65 }));
     const materials = [
-      { id: 'mt1', task_id: 't4', title: '점주 사전 인터뷰 요약', kind: '문서', summary: '점주 5명 인터뷰. 가장 많은 질문: 고객이 바꾼 예약은 어디서 보나, 변경 마감은 언제인가, 잘못 바꾸면 되돌릴 수 있나.', allowed: null },
-      { id: 'mt2', task_id: 't4', title: '시범 매장 점주 연락처', kind: '연락처', summary: '강남점·판교점 점주 연락처.', allowed: ['u_me', 'u_dev', 'u_new'] },
-      { id: 'mt3', task_id: 't4', title: '안내문 초안 v3', kind: '문서', summary: '점주용 1쪽 안내문. 변경 링크가 무엇인지, 고객이 바꾸면 매장에서 무엇이 보이는지 설명.', allowed: null },
-      { id: 'mt4', task_id: 't5', title: '매장별 위약금 기준 조사표', kind: '표', summary: '14개 매장 중 11곳은 본사 표준(당일 취소 30%), 3곳은 자체 기준(10~50%).', allowed: null },
-      { id: 'mt5', task_id: 't10', title: '10월 이중 집계 사례', kind: '표', summary: '부분취소 4건이 환불과 부분취소에 각각 한 번씩 집계됨. 차액 합계 312,000원.', allowed: null },
-      { id: 'mt6', task_id: 't11', title: '11월 급여성 예외 6건', kind: '표', summary: '급여성 지급 예외 6건의 대상과 금액.', allowed: ['u_jisu2', 'u_dev'] },
-      { id: 'mt7', task_id: 't13', title: '시범 매장 점주 연락처', kind: '연락처', summary: '강남점·판교점 점주 연락처.', allowed: ['u_me', 'u_dev', 'u_new'] },
+      { id: 'mt1', task_id: 't4', title: '개발자 사전 인터뷰 요약', kind: '문서', summary: '개발자 5명 인터뷰. 가장 많은 질문: 되돌리면 그사이 쌓인 데이터는 어떻게 되나, 언제까지 되돌릴 수 있나, 잘못 되돌리면 다시 내보낼 수 있나.', allowed: null },
+      { id: 'mt2', task_id: 't4', title: '시범 개발팀 비상 연락처', kind: '연락처', summary: '주문개발팀·검색개발팀 팀장과 야간 당번의 개인 연락처.', allowed: ['u_me', 'u_dev', 'u_new'] },
+      { id: 'mt3', task_id: 't4', title: '안내문 초안 v3', kind: '문서', summary: '개발팀용 1쪽 안내문. 되돌리기 버튼이 무엇인지, 되돌리면 서비스와 배포 기록에 무엇이 남는지 설명.', allowed: null },
+      { id: 'mt4', task_id: 't5', title: '서비스별 배포 금지 시간 조사표', kind: '표', summary: '14개 서비스 중 11곳은 전사 공통 기준(평일 18시 이후와 주말), 3곳은 자체 기준(이용자가 몰리는 시간대).', allowed: null },
+      { id: 'mt5', task_id: 't10', title: '10월 점검 누락 사례', kind: '표', summary: '10월에 새로 추가된 서버 4대가 점검 대상 목록에 없어 점검을 받지 않음. 그중 1대는 디스크 사용률 91%.', allowed: null },
+      { id: 'mt6', task_id: 't11', title: '11월 관리자 권한 예외 6건', kind: '표', summary: '관리자 권한을 예외로 받은 계정 6건의 사용자와 사유.', allowed: ['u_jisu2', 'u_dev'] },
+      { id: 'mt7', task_id: 't13', title: '시범 개발팀 비상 연락처', kind: '연락처', summary: '주문개발팀·검색개발팀 팀장과 야간 당번의 개인 연락처.', allowed: ['u_me', 'u_dev', 'u_new'] },
     ];
 
     const agents = [
-      { id: 'ai_claude', task_id: 't3', last_result: '만료 검사 수정 중. 시험 6건 중 4건 통과.', last_result_at: ago(0.7), last_polled_at: ago(0.04), connected: true, reachable: true },
-      { id: 'ai_codex', task_id: 't12', last_result: '리포트 초안 5단계 중 3단계 통과.', last_result_at: ago(3), last_polled_at: ago(0.07), connected: false, reachable: false },
+      { id: 'ai_claude', task_id: 't3', last_result: '시간 제한 검사 수정 중. 시험 6건 중 4건 통과.', last_result_at: ago(0.7), last_polled_at: ago(0.04), connected: true, reachable: true },
+      { id: 'ai_codex', task_id: 't12', last_result: '보고서 초안 5단계 중 3단계 통과.', last_result_at: ago(3), last_polled_at: ago(0.07), connected: false, reachable: false },
     ];
 
     const changes = [
       { id: 'g1', project_id: 'p1', task_id: 't3', text: '제3자 기능 검증 실패(현행 기준 2차)', actor_id: 'ai_codex', at: ago(5) },
-      { id: 'g2', project_id: 'p1', task_id: 't4', text: '한서윤(제품기획팀) 님에게 인계', actor_id: 'ai_claude', at: ago(2) },
-      { id: 'g3', project_id: 'p1', task_id: 't5', text: '막힘: 한서윤(제품기획팀) 님에게 결정 요청', actor_id: 'ai_claude', at: ago(9) },
-      { id: 'g4', project_id: 'p1', task_id: 't13', text: '이하람(매장운영팀) 님에게 인계', actor_id: 'u_dev', at: ago(8) },
-      { id: 'g5', project_id: 'p2', task_id: 't10', text: '한서윤(제품기획팀) 님에게 인계', actor_id: 'u_jisu2', at: ago(20) },
+      { id: 'g2', project_id: 'p1', task_id: 't4', text: '한서윤(플랫폼기획팀) 님에게 인계', actor_id: 'ai_claude', at: ago(2) },
+      { id: 'g3', project_id: 'p1', task_id: 't5', text: '막힘: 한서윤(플랫폼기획팀) 님에게 결정 요청', actor_id: 'ai_claude', at: ago(9) },
+      { id: 'g4', project_id: 'p1', task_id: 't13', text: '이하람(시스템운영팀) 님에게 인계', actor_id: 'u_dev', at: ago(8) },
+      { id: 'g5', project_id: 'p2', task_id: 't10', text: '한서윤(플랫폼기획팀) 님에게 인계', actor_id: 'u_jisu2', at: ago(20) },
       { id: 'g6', project_id: 'p2', task_id: 't12', text: 'Codex 연결 끊김. 현재 상태 확인 안 됨', actor_id: 'ai_codex', at: ago(0.07) },
-      { id: 'g7', project_id: 'p2', task_id: 't11', text: '김지수(재무팀) 님에게 인계', actor_id: 'u_dev', at: ago(12) },
+      { id: 'g7', project_id: 'p2', task_id: 't11', text: '김지수(정보보안팀) 님에게 인계', actor_id: 'u_dev', at: ago(12) },
     ];
 
     // <journey:p3> 'AI 기록 도구'는 지어낸 예시가 아니다. 구현 AI와 독립 검증 AI가 명령 도구(cli.js)로 실제로 남긴 업무·기록·변경을 그대로 싣는다(시각만 지금 기준으로 옮김).
