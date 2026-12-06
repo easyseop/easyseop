@@ -81,9 +81,11 @@
   const nameT = (u) => (u ? esc(u.name) + (twin(u) ? `<small class="tw">${esc(u.team)}</small>` : '') : '');
   function who(u, opt) {
     if (!u) return '<span class="who none">정해지지 않음</span>';
-    const me = u.id === S.viewer ? '<em class="me">나</em>' : '';
-    if (opt === 'mini') return `<span class="who mini" title="${esc(u.name)} · ${esc(u.team)}"><i class="av ${u.kind}" aria-hidden="true">${u.kind === 'ai' ? 'AI' : esc(u.name.slice(0, 1))}</i><b>${esc(u.name)}</b>${twin(u) ? `<small class="tw">${esc(u.team)}</small>` : `<span class="sr">${esc(u.team)}</span>`}${me}</span>`;
-    return `<span class="who"><i class="av ${u.kind}" aria-hidden="true">${u.kind === 'ai' ? 'AI' : esc(u.name.slice(0, 1))}</i><b>${esc(u.name)}</b><small>${esc(u.team)}</small>${opt === 'plain' ? '' : me}</span>`;
+    // 이름 앞의 머리글자 표시와 '나' 딱지는 두지 않는다(사용자: 불필요한 라벨·마크는 지운다). 나인 이름은 색으로만 구분하고, 낭독기에는 말로 알린다.
+    const mine = u.id === S.viewer ? ' is-me' : '', me = u.id === S.viewer ? '<span class="sr"> (나)</span>' : '';
+    const kind = u.kind === 'ai' ? '<span class="sr">AI </span>' : '';
+    if (opt === 'mini') return `<span class="who mini${mine}" title="${esc(u.name)} · ${esc(u.team)}">${kind}<b>${esc(u.name)}</b>${twin(u) ? `<small class="tw">${esc(u.team)}</small>` : `<span class="sr">${esc(u.team)}</span>`}${me}</span>`;
+    return `<span class="who${opt === 'plain' ? '' : mine}">${kind}<b>${esc(u.name)}</b><small>${esc(u.team)}</small>${opt === 'plain' ? '' : me}</span>`;
   }
   const ro = (w) => { const ch = w.charCodeAt(w.length - 1) - 0xac00; if (ch < 0 || ch > 11171) return '로'; const j = ch % 28; return j === 0 || j === 8 ? '로' : '으로'; };
   const iga = (w) => { const ch = w.charCodeAt(w.length - 1) - 0xac00; return ch >= 0 && ch <= 11171 && ch % 28 ? '이' : '가'; };

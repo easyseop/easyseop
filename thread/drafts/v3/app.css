@@ -975,3 +975,7 @@ li.sg { background: none; border: 0; color: var(--ink); }
   .map .mcol .mlabel { display: none; }
   .map .mcol.ms-current .mlabel { display: grid; grid-row: 2; grid-column: 1 / -1; padding: 4px 0 0; }
 }
+
+/* 사람 이름: 머리글자 표시와 '나' 딱지 없이 이름만. 나인 이름은 실 색으로. */
+.who.is-me b { color: var(--thread-ink); font-weight: 700; }
+.req-who .who + .who::before, .who.mini + .who.mini::before { content: '·'; color: var(--ink-3); margin-right: 6px; }
