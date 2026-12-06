@@ -54,7 +54,7 @@ test('볼 수 없는 자료는 목록과 근거 연결에서 빠진다', () => {
   const s = mk();
   const t = get(s, 'u_jisu1', 'tasks/t4').body.task;
   assert.ok(!t.materials.some((m) => m.id === 'mt2'));
-  assert.ok(!JSON.stringify(t).includes('점주 연락처.'));
+  assert.ok(!JSON.stringify(t).includes('야간 당번의 개인 연락처.'));
   assert.ok(get(s, 'ai_claude', 'tasks/t4').body.task.materials.every((m) => m.id !== 'mt2'));
   assert.ok(get(s, 'u_me', 'tasks/t4').body.task.materials.some((m) => m.id === 'mt2'));
 });
@@ -190,7 +190,7 @@ test('바뀐 완료 조건을 보지 않고 남긴 검증 결과는 받지 않�
   const s = mk();
   const rec = { kind: 'func', outcome: 'pass', body: '확인', evidence: '직접 봄', criteria_version: 1 };
   const t = get(s, 'u_me', 'tasks/t4').body.task;
-  send(s, 'u_me', 'PATCH', 'tasks/t4', { rev: t.rev, fields: { done_criteria: ['점주 14명 전원이 받았다'] } }, 'a');
+  send(s, 'u_me', 'PATCH', 'tasks/t4', { rev: t.rev, fields: { done_criteria: ['팀장 14명 전원이 받았다'] } }, 'a');
   assert.equal(send(s, 'u_dev', 'POST', 'tasks/t4/records', rec, 'b').status, 409);
   assert.equal(get(s, 'u_me', 'tasks/t4').body.task.stages[0].state, 'none');
 });
@@ -663,7 +663,7 @@ test('끝난 업무에 메모가 붙어도 완료한 시각과 완성 예상은 
 
 test('메모만 남기면 다음 조치와 다음 조치 담당자가 그대로라고 알린다', () => {
   const s = mk();
-  const r = send(s, 'u_me', 'POST', 'tasks/t4/records', { kind: 'note', body: '강남점 점주 수신 확인' }, 'keep-1');
+  const r = send(s, 'u_me', 'POST', 'tasks/t4/records', { kind: 'note', body: '주문개발팀 팀장 수신 확인' }, 'keep-1');
   assert.equal(r.status, 200);
   assert.ok(r.body.saved.summary.includes('다음 조치와 다음 조치 담당자 한서윤(플랫폼기획팀) 님은 그대로입니다.'));
   assert.equal(r.body.task.next_owner.id, 'u_me');

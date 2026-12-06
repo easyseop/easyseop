@@ -140,3 +140,9 @@
 - 시연 페이지: https://claude.ai/artifact/CJTZRswJVVhkAJFBtsjmU6 . 서버 없이 `core.js`를 브라우저에서 직접 쓴다. 갱신하려면 `thread/handoff/demo-page.html`을 페이지로, `thread/core.js`, `thread/public/app.js`, `thread/public/app.css`, `thread/public/fonts/PretendardVariable.woff2`를 같은 이름의 딸린 파일로 올린다(같은 주소를 유지하려면 그 주소를 지정한다).
 - 검증자에게 주는 지시의 요지는 `thread/handoff/verifier-briefs.md`.
 - 참고로 읽은 것: 비슷한 도구 여섯 가지(Linear, Replit, GitHub, Vibe Kanban, Issue-Orchestrator, Intent)의 공식 문서와 소개글. 써 보지는 않았다. 요약은 `thread/handoff/similar-tools.md`.
+
+## 2026-12-06 사용자 지시 두 가지 반영
+
+- 사용자: "프로젝트 주제는 시스템이나 플랫폼 개발 및 운영을 주제로 많이 잡아줘, 개발 및 운영 부서거든." → 예시 프로젝트를 바꿨다. p1 '배포 절차 개편'(배포 실패율 12%→6%), p2 '정기 점검 자동화'(수작업 3일→하루). 구조·상태·id는 그대로, 글만 바꿨다. 팀: 한서윤 플랫폼기획팀, 김지수 품질관리팀/정보보안팀, 이하람 시스템운영팀. 서버의 `thread/data/state.json`에 옛 예시가 남아 있으면 지워야 새 예시로 시작한다.
+- 사용자: "한, 나, AI 같은 불필요한 라벨이나 마크는 지워도 됨." → 이름 앞 머리글자·AI 표시와 '나' 딱지를 지웠다. 내 이름은 색으로만 구분, 낭독기에는 말로 알린다. 결정 화면의 '내 결정 필요'는 남겼다(지울지 사용자 답 대기).
+- 규칙 시험 81건 통과, 화면 동작 점검 57건 통과(구현 쪽 확인이며 독립 검사 아님). 홈 카드·프로젝트 지도·휴대폰 수정·표시 제거·새 예시 글에 대한 독립 디자인 검사는 아직 받지 않았다.
