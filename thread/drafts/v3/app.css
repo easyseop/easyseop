@@ -1068,3 +1068,6 @@ html, body { overflow-x: clip; }
 
 /* 고른 상태 단추는 어두운 바탕에 흰 글자(앞의 흰 바탕 규칙이 덮지 않게). */
 .dc-leg .fbtn.on, .dc-leg .fbtn.on:hover { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+
+/* 검증 단계 칸: 실패는 색만이 아니라 빗금으로도 통과와 구분된다 */
+.rs-fail { background: repeating-linear-gradient(135deg, var(--blocked) 0 2.5px, var(--paper) 2.5px 4.5px); }

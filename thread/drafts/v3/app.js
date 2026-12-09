@@ -480,8 +480,8 @@
     const fs0 = t.stages.find((x) => x.key === 'func');
     if (!S.ui.kind && built && t.track === 'build' && t.status !== 'done' && fs0 && fs0.state === 'fail' && !fs0.requested_to) { S.ui.kind = 'impl'; S.ui.after = 'review'; }
     const im0 = t.stages.find((x) => x.key === 'impl');
-    // 만드는 업무의 담당자가 주 버튼으로 결과를 남길 때, 현행 기준의 구현 완료 보고가 아직 없으면 그것이 기본값이다.
-    if (!S.ui.kind && S.ui.recHero && t.track === 'build' && t.status !== 'done' && !t.decision_open && t.assignee && t.assignee.id === S.viewer && im0 && im0.state !== 'pass' && fs0 && !fs0.requested_to && t.next_owner && t.next_owner.id === S.viewer) { S.ui.kind = 'impl'; S.ui.after = 'review'; }
+    // 진행 중인 만드는 업무의 담당자가 주 버튼으로 결과를 남길 때, 현행 기준의 구현 완료 보고가 아직 없으면 그것이 기본값이다. 시작 전·막힘·보류는 메모가 기본이다.
+    if (!S.ui.kind && S.ui.recHero && t.track === 'build' && t.status === 'doing' && !t.decision_open && t.assignee && t.assignee.id === S.viewer && im0 && im0.state !== 'pass' && fs0 && !fs0.requested_to && t.next_owner && t.next_owner.id === S.viewer) { S.ui.kind = 'impl'; S.ui.after = 'review'; }
     if (!S.ui.kind && !S.ui.after && t.status !== 'done' && t.next_owner && t.next_owner.id === S.viewer && fs0 && fs0.state === 'redo' && !fs0.requested_to) { S.ui.kind = 'note'; S.ui.after = 'review'; }
     const k = kinds.some((x) => x[0] === S.ui.kind) ? S.ui.kind : 'note', oc = S.ui.outcome || '', canPass = t.status !== 'done';
     let after = canPass ? S.ui.after || 'keep' : 'keep';
@@ -797,7 +797,7 @@
     else if (act === 'edit-back') { S.ui.mode = 'edit'; render(); }
     else if (act === 'edit-save') { const { fields } = draftDiff(S.ui.base, S.ui.draft); save({ method: 'PATCH', path: 'tasks/' + S.ui.base.id, body: { rev: S.ui.base.rev, fields } }); }
     else if (act === 'decide') save({ method: 'POST', path: `tasks/${S.task.id}/decision`, body: { option: S.ui.option, rev: S.task.rev } });
-    else if (act === 'rec-open') { S.ui.rec = true; S.ui.recHero = v === 'pass'; S.ui.cv = S.task.criteria_version; S.ui.rev = S.task.rev; S.ui.seenImpl = S.task.latest_impl; if (v === 'pass') S.ui.after = S.task.assignee && S.task.assignee.id === S.viewer ? 'review' : S.task.did_work.includes(S.viewer) ? 'work' : 'keep'; await render(); const el = document.getElementById('rec-form'); el.scrollIntoView({ block: 'center' }); document.getElementById('r-body').focus(); }
+    else if (act === 'rec-open') { S.ui.rec = true; S.ui.recHero = v === 'pass'; S.ui.cv = S.task.criteria_version; S.ui.rev = S.task.rev; S.ui.seenImpl = S.task.latest_impl; if (v === 'pass') S.ui.after = S.task.status !== 'doing' ? 'keep' : S.task.assignee && S.task.assignee.id === S.viewer ? 'review' : S.task.did_work.includes(S.viewer) ? 'work' : 'keep'; await render(); const el = document.getElementById('rec-form'); el.scrollIntoView({ block: 'center' }); document.getElementById('r-body').focus(); }
     else if (act === 'rec-close') { S.ui.rec = false; render(); }
     else if (act === 'goto') { if (!document.getElementById(v) && S.ui.filter && S.ui.filter !== 'all') { S.ui.filter = 'all'; render().then(() => goto(v)); } else goto(v); } // 걸러 보는 중이라 그 중간 목표가 안 보이면 걸러 보기를 풀고 간다
     else if (act === 'stage') { const d = document.getElementById('sgd-' + v); if (d) { d.hidden = !d.hidden; b.setAttribute('aria-expanded', String(!d.hidden)); (S.ui.stages = S.ui.stages || {})[v] = !d.hidden; } }
