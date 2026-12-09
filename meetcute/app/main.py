@@ -225,6 +225,10 @@ async def _owner_error_page(request: Request, exc: Exception):
     box = "font-family:-apple-system,sans-serif;max-width:640px;margin:16px auto;padding:0 16px;color:#111"
     if is_owner:
         tb_text = "".join(_tb.format_exception(type(exc), exc, exc.__traceback__))
+        # 길면 앞(Traceback 시작)과 뒤(실제 에러 지점)만 남김
+        tb_show = tb_text if len(tb_text) <= 7000 else (
+            tb_text[:1500] + "\n... (중간 생략) ...\n" + tb_text[-5000:]
+        )
         inner = f"""<div style="{box}">
 <h1 style="font-size:18px">⚠️ 서버 에러 (책임자에게만 보이는 화면)</h1>
 <p style="font-size:14px">이 화면을 <b>캡처해서</b> 개발 담당에게 보내 주세요.</p>
@@ -233,7 +237,7 @@ async def _owner_error_page(request: Request, exc: Exception):
 <b>{_html.escape(summary)}</b></div>
 <h2 style="font-size:15px;margin-top:14px">🩺 서버 상태</h2>
 <pre style="font-size:12px;white-space:pre-wrap;word-break:break-all;background:#eff6ff;padding:10px;border-radius:8px">{_html.escape(diag)}</pre>
-<pre style="font-size:11px;white-space:pre-wrap;word-break:break-all;background:#f5f5f5;padding:10px;border-radius:8px">{_html.escape(tb_text if len(tb_text) <= 7000 else tb_text[:1500] + "\n... (중간 생략) ...\n" + tb_text[-5000:])}</pre>
+<pre style="font-size:11px;white-space:pre-wrap;word-break:break-all;background:#f5f5f5;padding:10px;border-radius:8px">{_html.escape(tb_show)}</pre>
 <p><a href="/">← 홈으로</a></p></div>"""
     else:
         inner = f"""<div style="{box};text-align:center">
