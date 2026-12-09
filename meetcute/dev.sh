@@ -33,6 +33,13 @@ if [ -f .env ]; then
   set +a
 fi
 
+# 열린 파일 한도 올리기 — macOS 터미널 기본값(256)이면 동시 요청(사진 썸네일 등)이
+# 몰릴 때 한도에 걸림. 하드 한도 안에서 최대 4096 까지.
+_HARD_NOFILE=$(ulimit -Hn 2>/dev/null || echo 4096)
+[ "$_HARD_NOFILE" = "unlimited" ] && _HARD_NOFILE=4096
+[ "$_HARD_NOFILE" -gt 4096 ] 2>/dev/null && _HARD_NOFILE=4096
+ulimit -n "$_HARD_NOFILE" 2>/dev/null || true
+
 POLL_INTERVAL="${POLL_INTERVAL:-15}"
 PORT="${PORT:-8765}"
 HOST="${HOST:-127.0.0.1}"

@@ -6,7 +6,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import func
 from sqlmodel import Session, delete, select
 
-from ..auth import hash_password, require_owner
+from ..auth import hash_password, invalidate_admin_cache, require_owner
 from ..database import get_session
 from ..models import ActivityLog, Person, PersonAllowedAdmin, User
 from ..services.activity_log import log_activity
@@ -139,6 +139,7 @@ def toggle_admin(
         summary=f"{target.display_name} → 마담뚜 {'활성화' if target.is_admin else '강등'}",
     )
     session.commit()
+    invalidate_admin_cache()
     return RedirectResponse("/users", status_code=303)
 
 
@@ -220,6 +221,7 @@ def bulk_delete_users(
             + (f" (매물 {moved}개 → {current_user.display_name})" if moved else ""),
         )
     session.commit()
+    invalidate_admin_cache()
     return RedirectResponse("/users", status_code=303)
 
 
@@ -250,4 +252,5 @@ def delete_user(
         summary=f"{target_name} 삭제" + (f" (매물 {moved}개 → {current_user.display_name})" if moved else ""),
     )
     session.commit()
+    invalidate_admin_cache()
     return RedirectResponse("/users", status_code=303)

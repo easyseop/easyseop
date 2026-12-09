@@ -59,6 +59,11 @@ def app_env(monkeypatch):
             import shutil
             shutil.rmtree(child)
 
+    # 사진 권한용 마담뚜 id 캐시 — 테스트는 DB 를 직접 바꾸므로 매번 새로 읽게
+    from app import auth as _auth
+    monkeypatch.setattr(_auth, "_ADMIN_IDS_TTL", 0.0)
+    _auth.invalidate_admin_cache()
+
     # 텔레그램 stub
     monkeypatch.setattr(notifications, "send_telegram", lambda *a, **kw: None)
     monkeypatch.setattr(notifications, "telegram_enabled", lambda: False)

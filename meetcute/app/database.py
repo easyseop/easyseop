@@ -39,6 +39,11 @@ engine = create_engine(
     DATABASE_URL,
     connect_args=_connect_args,
     pool_pre_ping=True,
+    # 기본(5+10)은 동시 요청이 몰리면(목록 화면 등) 고갈돼 30초 타임아웃 500.
+    # 스레드풀(40) 을 넉넉히 덮도록 확장, 대기는 10초로 단축.
+    pool_size=20,
+    max_overflow=30,
+    pool_timeout=10,
 )
 
 

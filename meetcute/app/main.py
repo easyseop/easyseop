@@ -11,7 +11,7 @@ from sqlalchemy.orm import defer
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 
-from .auth import require_admin
+from .auth import require_admin, require_admin_light
 from .bot import bot_poll_loop
 from .config import AUTH_ENABLED, BASE_DIR, PUBLIC_MODE, SECRET_IS_DEFAULT, SECRET_KEY, UPLOAD_DIR
 from .reminders import reminder_loop
@@ -199,21 +199,16 @@ async def _owner_error_page(request: Request, exc: Exception):
     import html as _html
     import traceback as _tb
 
-    from .database import engine
-
-    is_owner = not AUTH_ENABLED  # 인증 OFF = 로컬 전용 → 본인
-    who = "비로그인"
-    try:
-        uid = (request.scope.get("session") or {}).get("user_id")
-        if AUTH_ENABLED and uid:
-            with Session(engine) as s:
-                u = s.get(User, uid)
-                if u:
-                    is_owner = bool(u.is_owner)
-                    role = "책임자" if u.is_owner else ("마담뚜" if u.is_admin else "미승인")
-                    who = f"{u.display_name} ({role})"
-    except Exception:  # noqa: BLE001
-        pass
+    # DB 를 쓰지 않음 — 연결 풀 고갈 같은 DB 장애 중에도 바로 응답하도록.
+    # 세션 쿠키의 권한 플래그는 페이지 요청마다 get_current_user 가 최신화함.
+    sess = request.scope.get("session") or {}
+    uid = sess.get("user_id")
+    is_owner = (not AUTH_ENABLED) or bool(uid and sess.get("is_owner"))
+    if not uid:
+        who = "비로그인"
+    else:
+        role = "책임자" if sess.get("is_owner") else ("마담뚜" if sess.get("is_admin") else "미승인")
+        who = f"#{uid} ({role})"  # 이메일 등 개인정보는 알림에 안 실음
 
     summary = _safe_error_summary(exc)
     try:
@@ -265,7 +260,7 @@ _UPLOAD_ROOT = UPLOAD_DIR.resolve()
 
 
 @app.get("/uploads/{rest:path}")
-def serve_upload(rest: str, current_user=Depends(require_admin)):
+def serve_upload(rest: str, _=Depends(require_admin_light)):
     """업로드된 사진은 로그인된 마담뚜만 접근 가능 (URL 추측 + 유출 방어).
     AUTH=off 모드면 require_admin 이 LOCAL_ADMIN 으로 통과시킴.
     Cache-Control 헤더로 브라우저 캐시 — 같은 사진 재요청 시 즉시.

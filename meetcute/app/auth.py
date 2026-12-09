@@ -215,6 +215,41 @@ def require_admin(user: User = Depends(require_login)) -> User:
     return user
 
 
+# ── 사진(/uploads) 전용 가벼운 마담뚜 확인 ────────────────────────────
+# 목록 화면은 썸네일 수십 장을 동시에 요청 → 요청마다 DB 연결을 잡으면 풀(QueuePool)이
+# 고갈돼 30초 타임아웃 500. 마담뚜 id 목록을 30초마다 한 번만 읽어 메모리에 캐시.
+_ADMIN_IDS_TTL = 30.0
+_admin_ids_cache: dict = {"ids": frozenset(), "at": 0.0}
+
+
+def _admin_ids() -> frozenset:
+    now = time.time()
+    if now - _admin_ids_cache["at"] < _ADMIN_IDS_TTL:
+        return _admin_ids_cache["ids"]
+    from .database import engine
+    with Session(engine) as s:
+        ids = frozenset(s.exec(select(User.id).where(User.is_admin == True)).all())  # noqa: E712
+    _admin_ids_cache.update(ids=ids, at=now)
+    return ids
+
+
+def invalidate_admin_cache() -> None:
+    _admin_ids_cache["at"] = 0.0
+
+
+def require_admin_light(request: Request) -> None:
+    """DB 세션 없이 마담뚜 여부 확인 (사진 서빙용). 권한 변경은 최대 30초 내 반영."""
+    if not AUTH_ENABLED:
+        return
+    uid = request.session.get("user_id")
+    if not uid:
+        raise HTTPException(status_code=303, detail="Login required",
+                            headers={"Location": "/auth/login"})
+    if uid not in _admin_ids():
+        raise HTTPException(status_code=303, detail="Admin access required",
+                            headers={"Location": "/auth/pending"})
+
+
 def require_owner(user: User = Depends(require_admin)) -> User:
     """책임자 전용 페이지 (유저 관리 등). AUTH=off 면 LOCAL_ADMIN 항상 통과."""
     if not AUTH_ENABLED:
