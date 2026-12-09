@@ -101,6 +101,15 @@ hash_pyproject() {
 
 LAST_PYPROJECT=$(hash_pyproject)
 
+hash_self() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$0" 2>/dev/null | awk '{print $1}'
+  else
+    shasum -a 256 "$0" 2>/dev/null | awk '{print $1}'   # macOS
+  fi
+}
+LAST_SELF=$(hash_self)
+
 # 시작 시 한 번 의존성 동기화 — 사용자가 dev.sh 시작 전에 git pull 했어도
 # 새로 추가된 라이브러리가 알아서 들어오도록.
 echo "[$(ts)] 📦 의존성 동기화 (pip install -e .)..."
@@ -134,6 +143,13 @@ while true; do
   if ! git pull --quiet --ff-only 2>/dev/null; then
     echo "[$(ts)] ⚠️ pull 실패 (로컬 커밋이 있거나 충돌). 수동으로 처리해주세요."
     continue
+  fi
+
+  # dev.sh 자체가 바뀌었으면 새 dev.sh 로 자기 자신을 다시 실행 (사람이 재시작할 필요 X)
+  if [ "$(hash_self)" != "$LAST_SELF" ]; then
+    echo "[$(ts)] ♻️ dev.sh 변경 감지 → 새 dev.sh 로 재시작"
+    stop_server
+    exec "$0" "$@"
   fi
 
   NEW_PYPROJECT=$(hash_pyproject)
