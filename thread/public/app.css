@@ -1065,3 +1065,6 @@ html, body { overflow-x: clip; }
 .ring-g i { font-size: 11px; letter-spacing: -.02em; }
 .ring-t .ring-step { white-space: nowrap; }
 @media (max-width: 1320px) { .rings { flex-wrap: wrap; } .ring { flex: 1 1 220px; } }
+
+/* 고른 상태 단추는 어두운 바탕에 흰 글자(앞의 흰 바탕 규칙이 덮지 않게). */
+.dc-leg .fbtn.on, .dc-leg .fbtn.on:hover { background: var(--ink); color: var(--paper); border-color: var(--ink); }

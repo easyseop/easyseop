@@ -790,7 +790,7 @@
     else if (act === 'reset') { await api('POST', 'demo/reset', {}, newKey()); document.getElementById('viewer').open = false; navigate(); }
     else if (act === 'reload') navigate();
     else if (act === 'seen') { try { await api('POST', 'home/seen', { until: S.home.since.until }, newKey()); } catch { /* 다음에 다시 누를 수 있다 */ } render(); }
-    else if (act === 'filter') { S.ui.filter = v; render().then(() => { const b = document.querySelector(v === 'all' ? '.dc-leg .fbtn' : `.dc-leg .fbtn[aria-pressed="true"]`); if (b) b.focus({ preventScroll: true }); }); } // 다시 그린 뒤에도 초점을 상태 단추에 둔다
+    else if (act === 'filter') { const was = S.ui.filter; S.ui.filter = v; render().then(() => { const b = document.querySelector(v === 'all' ? (was && was !== 'all' ? `.dc-leg .fbtn[data-v="${was}"]` : '.dc-leg .fbtn') : `.dc-leg .fbtn[aria-pressed="true"]`); if (b) b.focus({ preventScroll: true }); }); } // 다시 그린 뒤에도 초점을 상태 단추에 둔다
     else if (act === 'edit') { startEdit(); S.flash = null; await render(); document.getElementById('f-title').focus(); }
     else if (act === 'edit-cancel') { S.ui = {}; render(); }
     else if (act === 'complete') { startEdit(); S.ui.draft.status = 'done'; S.ui.mode = 'confirm'; S.flash = null; await render(); window.scrollTo(0, 0); }
