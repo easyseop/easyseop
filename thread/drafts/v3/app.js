@@ -332,10 +332,10 @@
     const mapOpen = `<section class="panel map-panel" aria-label="진척">`;
     const map0 = `
         <div class="map-ends"><span><small>시작</small>${esc(p.start)}</span><span><small>최종 목표</small>${esc(p.finish)}</span></div>
-        <ol class="map" style="--cols:${p.milestones.length}">${p.milestones.map((m, i) => {
-          const d = m.requirements.filter((r) => r.status === 'done').length, st = stateOf(m);
-          return `<li class="mcol ms-${st}" style="--n:${Math.max(1, m.requirements.length)}"><i class="sb ms-${st}" style="--f:${m.requirements.length ? Math.round((d / m.requirements.length) * 100) : 0}%" aria-hidden="true"></i>
-            <button class="mlabel" data-act="goto" data-v="mile-${m.id}"><i class="no"><span class="sr">중간 목표 </span>${i + 1}</i><b>${esc(m.title)}</b><span class="cnt"><small>요구사항</small> ${d}/${m.requirements.length}${st === 'current' ? ' <em class="now">현재 위치</em>' : ''}</span></button></li>`;
+        <ol class="rings">${p.milestones.map((m, i) => {
+          const tt = m.requirements.length, d = m.requirements.filter((r) => r.status === 'done').length, st = stateOf(m), pc = tt ? Math.round((d / tt) * 100) : 0, C = 2 * Math.PI * 20;
+          return `<li class="ring ms-${st}"><button class="ring-b" data-act="goto" data-v="mile-${m.id}"><span class="ring-g" aria-hidden="true"><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="20" class="d-bg"/><circle cx="24" cy="24" r="20" class="d-fg${pc ? '' : ' zero'}" stroke-dasharray="${(C * pc / 100).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 24 24)"/></svg><i>${pc}<small>%</small></i></span>
+            <span class="ring-t"><span class="ring-step"><span class="sr">중간 목표 </span>${i + 1}단계${st === 'current' ? ' <em class="now">현재 위치</em>' : ''}</span><b>${esc(m.title)}</b><span class="cnt">요구사항 ${d}/${tt}</span></span></button></li>`;
         }).join('')}</ol>`;
     // 브리핑: 들어오자마자 두 가지를 답한다 — 성공 조건까지 얼마나 남았나, 마지막으로 본 뒤 무엇이 달라졌나.
     // 문장은 지어 쓰지 않고 기록에서 계산한 것만 적는다.
@@ -347,8 +347,9 @@
     const etaSpan = p.pace && p.pace.eta_days ? `약 ${p.pace.eta_days >= 14 ? Math.round(p.pace.eta_days / 7) + '주' : p.pace.eta_days + '일'}` : '';
     const etaText = etaSpan ? (p.pace.blocked ? `막힘 ${p.pace.blocked}개가 풀리면 ${etaSpan}` : `지금 속도면 ${etaSpan}`) : '';
     const etaWhy = p.pace ? (p.pace.eta_days ? `최근 ${p.pace.window_days}일 동안 요구사항 ${p.pace.done_recent}개 완료 기준${p.pace.blocked ? ` · 막힘 ${p.pace.blocked}개가 풀려야 함` : ''}` : `최근 ${p.pace.window_days}일 동안 완료된 요구사항이 없어 예상할 수 없습니다`) : '';
-    const headline = `<div class="brief-big">${remain ? `요구사항 <b>${remain}개</b> 남음` : '요구사항 <b>모두 완료</b>'}${remain && etaText ? `<details class="eta"><summary>${etaText}</summary><span class="eta-why">최근 ${p.pace.window_days}일 동안 요구사항 ${p.pace.done_recent}개 완료 기준${p.pace.hold ? ` · 보류 ${p.pace.hold}개는 다시 시작되어야 함` : ''}</span></details>` : ''}
-        ${myDec + myHand ? `<a class="brief-me" href="#home">처리할 업무 ${myDec + myHand}건</a>` : ''}</div>`;
+    const tot0 = p.progress.total, pct0 = tot0 ? Math.round((p.progress.done / tot0) * 100) : 0, C0 = 2 * Math.PI * 34;
+    const headline = `<div class="dash-top"><div class="dc-donut" role="img" aria-label="요구사항 ${tot0}개 중 ${p.progress.done}개 완료"><svg viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="34" class="d-bg"/><circle cx="40" cy="40" r="34" class="d-fg${pct0 ? '' : ' zero'}" stroke-dasharray="${(C0 * pct0 / 100).toFixed(1)} ${C0.toFixed(1)}" transform="rotate(-90 40 40)"/></svg><b>${pct0}<small>%</small></b></div>
+        <div class="dash-sum"><p class="brief-big">${remain ? `요구사항 <b>${remain}개</b> 남음 <span class="sub">${p.progress.done}/${tot0} 완료</span>` : '요구사항 <b>모두 완료</b>'}</p>${remain && etaText ? `<details class="eta"><summary>${etaText}</summary><span class="eta-why">최근 ${p.pace.window_days}일 동안 요구사항 ${p.pace.done_recent}개 완료 기준${p.pace.hold ? ` · 보류 ${p.pace.hold}개는 다시 시작되어야 함` : ''}</span></details>` : ''}</div></div>`;
     const sinceLine = groups.length ? `<details class="brief-since"><summary>${sc && sc.at ? '마지막 확인 이후' : '최근'} 요구사항 <b>${groups.length}개</b>가 달라짐</summary>
           <ul class="gap">${groups.map((g) => `<li><button class="gap-row" data-act="goto" data-v="req-${g.requirement.id}">${chip(g.requirement.status)}<b class="clip">${esc(g.requirement.title)}</b><span class="gap-what clip lv-${g.level}">${esc(g.headline)}${g.count > 1 ? ` <small>외 ${g.count - 1}건</small>` : ''}</span></button></li>`).join('')}</ul></details>` : '';
     // 목록: 지금 하는 중간 목표만 펼쳐 둔다. 끝난 것과 아직 오지 않은 것은 한 줄. 단, 막힘·보류·실패·내 차례인 요구사항은 접힌 중간 목표에서도 보인다.
@@ -364,10 +365,21 @@
     return `
       <header class="page-head row"><div><h1>${esc(p.name)}${p.id === 'p0' ? ' <span class="tag">실제 개발 현황</span>' : ''}</h1>
         <p class="goal-line"><span>목표</span>${esc(p.goal)}</p></div></header>
-      ${mapOpen}${headline}${map0}${sinceLine}</section>
+      ${mapOpen}<div class="dash-row">${headline}${map0}</div>${sinceLine}</section>
+      ${(() => { // 현황 요약 카드: 화면에 이미 온 값에서 계산한다(저장하지 않음).
+        const live = all.flatMap((r) => r.tasks.filter((t) => t.status !== 'done'));
+        const byWho = []; live.forEach((t) => { const u = t.next_owner; const k = u ? u.id : '-'; let e = byWho.find((x) => x.k === k); if (!e) byWho.push(e = { k, u, n: 0 }); e.n++; });
+        byWho.sort((x, y) => (y.k === S.viewer) - (x.k === S.viewer) || y.n - x.n); const mx = Math.max(1, ...byWho.map((x) => x.n));
+        const sg = ['impl', 'func', 'field', 'deploy'].map((k) => { const xs = all.map((r) => (r.stages || []).find((x) => x.key === k)).filter((x) => x && x.state !== 'na'); return { k, n: xs.length, pass: xs.filter((x) => x.state === 'pass').length, fail: xs.filter((x) => x.state === 'fail' || x.state === 'redo').length }; }).filter((x) => x.n);
+        const mineN = myDec + myHand;
+        return `<section class="dash" aria-label="현황 요약">
+          ${mineN ? `<a class="dc dc-me" href="#home"><h3>내가 처리할 업무</h3><b>${mineN}<small>건</small></b><span>${[myDec ? `결정 ${myDec}` : '', myHand ? `인계받은 업무 ${myHand}` : ''].filter(Boolean).join(' · ')}</span></a>` : `<article class="dc dc-calm"><h3>내가 처리할 업무</h3><b>0<small>건</small></b><span>지금 내 차례인 업무가 없습니다</span></article>`}
+          <article class="dc"><div class="dc-head"><h3>요구사항 상태</h3>${f !== 'all' ? `<button class="link aside" data-act="filter" data-v="all">전체 보기</button>` : ''}</div><div class="dc-stack" aria-hidden="true">${counts.filter(([, n]) => n).map(([k, n]) => `<i class="ds-${k}" style="flex:${n}"></i>`).join('')}</div><div class="dc-leg" role="group" aria-label="상태로 걸러 보기">${counts.map(([k, n]) => `<button class="fbtn ${f === k ? 'on' : ''} ${n ? '' : 'zero'}" aria-pressed="${f === k}" data-act="filter" data-v="${f === k ? 'all' : k}"><i class="ds-${k}"></i>${STATUS[k]}<b>${n}</b></button>`).join('')}</div></article>
+          <article class="dc"><div class="dc-head"><h3>누구 차례인가</h3><span class="aside">남은 업무 ${live.length}건</span></div><ul class="dc-bars">${byWho.slice(0, 4).map((x) => `<li class="${x.u && x.u.id === S.viewer ? 'mine' : ''}"><span>${x.u ? esc(x.u.name) : '정해지지 않음'}</span><i style="--w:${Math.round((x.n / mx) * 100)}%"></i><b>${x.n}</b></li>`).join('') || '<li class="none">남은 업무가 없습니다</li>'}</ul></article>
+          <article class="dc"><div class="dc-head"><h3>검증 단계</h3><span class="aside">통과 / 대상</span></div><ul class="dc-bars sg">${sg.map((x) => `<li><span>${SG_NAME[x.k]}</span><i class="${x.fail ? 'has-fail' : ''}" style="--w:${Math.round((x.pass / x.n) * 100)}%"></i><b>${x.pass}<small>/${x.n}</small></b>${x.fail ? `<span class="bad">실패·재검증 ${x.fail}</span>` : ''}</li>`).join('') || '<li class="none">검증 대상이 없습니다</li>'}</ul></article></section>`;
+      })()}
       <div class="filters" role="group" aria-label="상태로 걸러 보기"><span class="lv-name">요구사항</span>
-        <button class="fbtn ${f === 'all' ? 'on' : ''}" aria-pressed="${f === 'all'}" data-act="filter" data-v="all">전체 ${all.length}</button>
-        ${counts.map(([k, c]) => `<button class="fbtn ${f === k ? 'on' : ''} ${c ? '' : 'zero'}" aria-pressed="${f === k}" data-act="filter" data-v="${k}">${icon(k)}${STATUS[k]} ${c}</button>`).join('')}
+        ${f !== 'all' ? `<span class="f-now">${STATUS[f]}만 보는 중 <button class="link" data-act="filter" data-v="all">전체 보기</button></span>` : `<span class="f-now">전체 ${all.length}개</span>`}
         <details class="rs-help"><summary>검증 단계 표시 보기</summary><span class="rs-key">${['pass', 'part', 'fail', 'redo', 'none', 'na'].map((k) => `<span class="rs-ex"><i class="rs-d rs-${k}"></i>${SG_WORD[k]}</span>`).join('')}<span class="rs-order">칸 순서: 구현 → 제3자 기능 검증 → 실사용자 검증 → 운영 배포</span></span></details></div>
       <div class="spine">${miles}</div>
       ${f !== 'all' && !all.some(show) ? `<div class="empty"><b>${STATUS[f]} 상태인 요구사항이 없습니다</b><p><button class="btn" data-act="filter" data-v="all">전체 보기</button></p></div>` : ''}
