@@ -375,7 +375,7 @@
         return `<section class="dash" aria-label="현황 요약">
           ${mineN ? `<a class="dc dc-me" href="#home"><h3>내가 처리할 업무</h3><b>${mineN}<small>건</small></b><span>${[myDec ? `결정 ${myDec}` : '', myHand ? `인계받은 업무 ${myHand}` : ''].filter(Boolean).join(' · ')}</span></a>` : `<article class="dc dc-calm"><h3>내가 처리할 업무</h3><b>0<small>건</small></b><span>지금 내 차례인 업무가 없습니다</span></article>`}
           <article class="dc"><div class="dc-head"><h3>요구사항 상태</h3>${f !== 'all' ? `<button class="link aside" data-act="filter" data-v="all">전체 보기</button>` : ''}</div><div class="dc-stack" aria-hidden="true">${counts.filter(([, n]) => n).map(([k, n]) => `<i class="ds-${k}" style="flex:${n}"></i>`).join('')}</div><div class="dc-leg" role="group" aria-label="상태로 걸러 보기">${counts.map(([k, n]) => `<button class="fbtn ${f === k ? 'on' : ''} ${n ? '' : 'zero'}" aria-pressed="${f === k}" data-act="filter" data-v="${f === k ? 'all' : k}"><i class="ds-${k}"></i>${STATUS[k]}<b>${n}</b></button>`).join('')}</div></article>
-          <article class="dc"><div class="dc-head"><h3>누구 차례인가</h3><span class="aside">남은 업무 ${live.length}건</span></div><ul class="dc-bars">${byWho.slice(0, 4).map((x) => `<li class="${x.u && x.u.id === S.viewer ? 'mine' : ''}"><span>${x.u ? esc(x.u.name) : '정해지지 않음'}</span><i style="--w:${Math.round((x.n / mx) * 100)}%"></i><b>${x.n}</b></li>`).join('') || '<li class="none">남은 업무가 없습니다</li>'}</ul></article>
+          <article class="dc"><div class="dc-head"><h3>누구 차례인가</h3><span class="aside">남은 업무 ${live.length}건</span></div><ul class="dc-bars">${byWho.slice(0, byWho.length > 5 ? 4 : 5).map((x) => `<li class="${x.u && x.u.id === S.viewer ? 'mine' : ''}"><span>${x.u ? esc(x.u.name) + (twin(x.u) ? `<small>${esc(x.u.team)}</small>` : '') + (x.u.id === S.viewer ? '<span class="sr"> (나)</span>' : '') : '정해지지 않음'}</span><i style="--w:${Math.round((x.n / mx) * 100)}%"></i><b>${x.n}</b></li>`).join('') || '<li class="none">남은 업무가 없습니다</li>'}${byWho.length > 5 ? `<li class="rest">외 ${byWho.length - 4}명 ${byWho.slice(4).reduce((a, x) => a + x.n, 0)}건</li>` : ''}</ul></article>
           <article class="dc"><div class="dc-head"><h3>검증 단계</h3><span class="aside">통과 / 대상</span></div><ul class="dc-bars sg">${sg.map((x) => `<li><span>${SG_NAME[x.k]}</span><i class="${x.fail ? 'has-fail' : ''}" style="--w:${Math.round((x.pass / x.n) * 100)}%"></i><b>${x.pass}<small>/${x.n}</small></b>${x.fail ? `<span class="bad">실패·재검증 ${x.fail}</span>` : ''}</li>`).join('') || '<li class="none">검증 대상이 없습니다</li>'}</ul></article></section>`;
       })()}
       <div class="filters" role="group" aria-label="상태로 걸러 보기"><span class="lv-name">요구사항</span>
@@ -790,7 +790,7 @@
     else if (act === 'reset') { await api('POST', 'demo/reset', {}, newKey()); document.getElementById('viewer').open = false; navigate(); }
     else if (act === 'reload') navigate();
     else if (act === 'seen') { try { await api('POST', 'home/seen', { until: S.home.since.until }, newKey()); } catch { /* 다음에 다시 누를 수 있다 */ } render(); }
-    else if (act === 'filter') { S.ui.filter = v; render(); }
+    else if (act === 'filter') { S.ui.filter = v; render().then(() => { const b = document.querySelector(v === 'all' ? '.dc-leg .fbtn' : `.dc-leg .fbtn[aria-pressed="true"]`); if (b) b.focus({ preventScroll: true }); }); } // 다시 그린 뒤에도 초점을 상태 단추에 둔다
     else if (act === 'edit') { startEdit(); S.flash = null; await render(); document.getElementById('f-title').focus(); }
     else if (act === 'edit-cancel') { S.ui = {}; render(); }
     else if (act === 'complete') { startEdit(); S.ui.draft.status = 'done'; S.ui.mode = 'confirm'; S.flash = null; await render(); window.scrollTo(0, 0); }
@@ -799,7 +799,7 @@
     else if (act === 'decide') save({ method: 'POST', path: `tasks/${S.task.id}/decision`, body: { option: S.ui.option, rev: S.task.rev } });
     else if (act === 'rec-open') { S.ui.rec = true; S.ui.recHero = v === 'pass'; S.ui.cv = S.task.criteria_version; S.ui.rev = S.task.rev; S.ui.seenImpl = S.task.latest_impl; if (v === 'pass') S.ui.after = S.task.assignee && S.task.assignee.id === S.viewer ? 'review' : S.task.did_work.includes(S.viewer) ? 'work' : 'keep'; await render(); const el = document.getElementById('rec-form'); el.scrollIntoView({ block: 'center' }); document.getElementById('r-body').focus(); }
     else if (act === 'rec-close') { S.ui.rec = false; render(); }
-    else if (act === 'goto') goto(v);
+    else if (act === 'goto') { if (!document.getElementById(v) && S.ui.filter && S.ui.filter !== 'all') { S.ui.filter = 'all'; render().then(() => goto(v)); } else goto(v); } // 걸러 보는 중이라 그 중간 목표가 안 보이면 걸러 보기를 풀고 간다
     else if (act === 'stage') { const d = document.getElementById('sgd-' + v); if (d) { d.hidden = !d.hidden; b.setAttribute('aria-expanded', String(!d.hidden)); (S.ui.stages = S.ui.stages || {})[v] = !d.hidden; } }
     else if (act === 'sect') setSect(v, document.getElementById('sect-' + v).hidden);
     else if (act === 'mile') { const sec = document.getElementById('mile-' + v), on = sec.classList.contains('closed'); setMile(v, on); if (b.closest('.rest')) { const tg = sec.querySelector('.mile-tog'); if (tg) tg.focus(); } }

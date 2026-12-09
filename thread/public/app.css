@@ -1054,3 +1054,14 @@ html, body { overflow-x: clip; }
 .mile > header { margin-top: 12px; }
 @media (max-width: 1150px) { .dash { grid-template-columns: 1fr 1fr; } .dash-row { grid-template-columns: 1fr; gap: 12px; } .dash-top { border-right: 0; padding-right: 0; } .rings { flex-wrap: wrap; } .ring { flex: 1 1 200px; } }
 @media (max-width: 620px) { .dash { grid-template-columns: 1fr; } }
+
+/* 독립 디자인 검사(2026-12-09) 반영 */
+.dc-bars li > span small { margin-left: 4px; font-size: 11px; color: var(--ink-3); font-weight: 500; }
+.dc-bars li { grid-template-columns: minmax(84px, max-content) 1fr minmax(34px, auto); }
+.dc-bars li.rest { display: block; color: var(--ink-3); font-size: 12px; }
+.dc-leg .fbtn { border-color: var(--rule); background: var(--paper); }
+.dc-leg .fbtn:hover { border-color: var(--edge); }
+.dc-leg .fbtn.on { border-color: var(--ink); }
+.ring-g i { font-size: 11px; letter-spacing: -.02em; }
+.ring-t .ring-step { white-space: nowrap; }
+@media (max-width: 1320px) { .rings { flex-wrap: wrap; } .ring { flex: 1 1 220px; } }
