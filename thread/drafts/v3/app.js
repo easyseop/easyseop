@@ -329,13 +329,14 @@
     const pm = new Map(p.progress.milestones.map((m) => [m.id, m]));
     const stateOf = (m) => (pm.get(m.id) || {}).state || 'upcoming';
     let bi = 0;
+    const bk = S.ui.brk && (S.ui.brk === 'all' || p.milestones.some((m) => m.id === S.ui.brk)) ? S.ui.brk : null; // 진척 내역을 펼친 범위: 전체 또는 중간 목표 하나
     const mapOpen = `<section class="panel map-panel" aria-label="진척">`;
     const map0 = `
         <div class="map-ends"><span><small>시작</small>${esc(p.start)}</span><span><small>최종 목표</small>${esc(p.finish)}</span></div>
         <ol class="rings">${p.milestones.map((m, i) => {
           const tt = m.requirements.length, d = m.requirements.filter((r) => r.status === 'done').length, st = stateOf(m), pc = tt ? Math.round((d / tt) * 100) : 0, C = 2 * Math.PI * 20;
-          return `<li class="ring ms-${st}"><button class="ring-b" data-act="goto" data-v="mile-${m.id}"><span class="ring-g" aria-hidden="true"><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="20" class="d-bg"/><circle cx="24" cy="24" r="20" class="d-fg${pc ? '' : ' zero'}" stroke-dasharray="${(C * pc / 100).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 24 24)"/></svg><i>${pc}<small>%</small></i></span>
-            <span class="ring-t"><span class="ring-step"><span class="sr">중간 목표 </span>${i + 1}단계${st === 'current' ? ' <em class="now">현재 위치</em>' : ''}</span><b>${esc(m.title)}</b><span class="cnt">요구사항 ${d}/${tt}</span></span></button></li>`;
+          return `<li class="ring ms-${st}"><button class="ring-b" data-act="brk" data-v="${m.id}" aria-expanded="${bk === m.id}" aria-controls="brk"><span class="ring-g" aria-hidden="true"><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="20" class="d-bg"/><circle cx="24" cy="24" r="20" class="d-fg${pc ? '' : ' zero'}" stroke-dasharray="${(C * pc / 100).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 24 24)"/></svg><i>${pc}<small>%</small></i></span>
+            <span class="ring-t"><span class="ring-step"><span class="sr">중간 목표 </span>${i + 1}단계${st === 'current' ? ' <em class="now">현재 위치</em>' : ''}</span><b>${esc(m.title)}</b><span class="cnt">요구사항 ${d}/${tt} 완료</span></span><i class="chev" aria-hidden="true"></i></button></li>`;
         }).join('')}</ol>`;
     // 브리핑: 들어오자마자 두 가지를 답한다 — 성공 조건까지 얼마나 남았나, 마지막으로 본 뒤 무엇이 달라졌나.
     // 문장은 지어 쓰지 않고 기록에서 계산한 것만 적는다.
@@ -345,12 +346,25 @@
     const groups = sc ? sc.requirements.filter((g) => g.project.id === p.id) : []; // 홈의 변경 목록과 같은 묶음
     // 프로젝트 화면 맨 위는 한 판이다: 남은 양(과 예상) 한 줄 → 진척 지도 → 마지막 확인 이후 달라진 것(접힘).
     const etaSpan = p.pace && p.pace.eta_days ? `약 ${p.pace.eta_days >= 14 ? Math.round(p.pace.eta_days / 7) + '주' : p.pace.eta_days + '일'}` : '';
-    const etaText = etaSpan ? (p.pace.blocked ? `막힘 ${p.pace.blocked}개가 풀리면 ${etaSpan}` : `지금 속도면 ${etaSpan}`) : '';
+    const etaText = etaSpan ? (p.pace.blocked ? `막힘 ${p.pace.blocked}개 해소 시 ${etaSpan}` : `현재 속도 기준 ${etaSpan}`) : '';
     const etaWhy = p.pace ? (p.pace.eta_days ? `최근 ${p.pace.window_days}일 동안 요구사항 ${p.pace.done_recent}개 완료 기준${p.pace.blocked ? ` · 막힘 ${p.pace.blocked}개가 풀려야 함` : ''}` : `최근 ${p.pace.window_days}일 동안 완료된 요구사항이 없어 예상할 수 없습니다`) : '';
     const tot0 = p.progress.total, pct0 = tot0 ? Math.round((p.progress.done / tot0) * 100) : 0, C0 = 2 * Math.PI * 34;
-    const headline = `<div class="dash-top"><div class="dc-donut" role="img" aria-label="요구사항 ${tot0}개 중 ${p.progress.done}개 완료"><svg viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="34" class="d-bg"/><circle cx="40" cy="40" r="34" class="d-fg${pct0 ? '' : ' zero'}" stroke-dasharray="${(C0 * pct0 / 100).toFixed(1)} ${C0.toFixed(1)}" transform="rotate(-90 40 40)"/></svg><b>${pct0}<small>%</small></b></div>
-        <div class="dash-sum"><p class="brief-big">${remain ? `요구사항 <b>${remain}개</b> 남음 <span class="sub">${p.progress.done}/${tot0} 완료</span>` : '요구사항 <b>모두 완료</b>'}</p>${remain && etaText ? `<details class="eta"><summary>${etaText}</summary><span class="eta-why">최근 ${p.pace.window_days}일 동안 요구사항 ${p.pace.done_recent}개 완료 기준${p.pace.hold ? ` · 보류 ${p.pace.hold}개는 다시 시작되어야 함` : ''}</span></details>` : ''}</div></div>`;
-    const sinceLine = groups.length ? `<details class="brief-since"><summary>${sc && sc.at ? '마지막 확인 이후' : '최근'} 요구사항 <b>${groups.length}개</b>가 달라짐</summary>
+    const headline = `<div class="dash-top"><button class="dc-donut" data-act="brk" data-v="all" aria-expanded="${bk === 'all'}" aria-controls="brk" aria-label="전체 진척 ${pct0}%, 요구사항 ${tot0}개 중 ${p.progress.done}개 완료. 진척 내역 보기"><svg viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="34" class="d-bg"/><circle cx="40" cy="40" r="34" class="d-fg${pct0 ? '' : ' zero'}" stroke-dasharray="${(C0 * pct0 / 100).toFixed(1)} ${C0.toFixed(1)}" transform="rotate(-90 40 40)"/></svg><b>${pct0}<small>%</small></b></button>
+        <div class="dash-sum"><p class="brief-big">${remain ? `잔여 요구사항 <b>${remain}개</b> <span class="sub">${p.progress.done}/${tot0} 완료</span>` : '요구사항 <b>모두 완료</b>'}</p>${remain && etaText ? `<details class="eta"><summary>${etaText}</summary><span class="eta-why">최근 ${p.pace.window_days}일 동안 요구사항 ${p.pace.done_recent}개 완료 기준${p.pace.hold ? ` · 보류 ${p.pace.hold}개 재개 필요` : ''}</span></details>` : ''}<button class="link brk-open" data-act="brk" data-v="all" aria-expanded="${bk === 'all'}" aria-controls="brk">진척 내역</button></div></div>`;
+    // 진척 내역: 퍼센트가 무엇으로 계산됐는지 — 요구사항과 그 아래 업무가 어디까지 됐는지를 그 자리에서 보여 준다.
+    const brkPanel = (() => {
+      if (!bk) return '';
+      const ms = bk === 'all' ? p.milestones : p.milestones.filter((m) => m.id === bk);
+      const rs = ms.flatMap((m) => m.requirements), d = rs.filter((r) => r.status === 'done').length, pc = rs.length ? Math.round((d / rs.length) * 100) : 0;
+      const head = bk === 'all' ? '전체 진척 내역' : `${p.milestones.indexOf(ms[0]) + 1}단계 진척 내역`;
+      const row = (r) => { const n = r.tasks.length, td = r.tasks.filter((t) => t.status === 'done').length;
+        return `<li class="brk-req"><div class="brk-r">${chip(r.status)}<button class="link brk-t" data-act="goto" data-v="req-${r.id}">${esc(r.title)}</button><span class="brk-n">${n ? `업무 ${td}/${n} 완료` : r.hidden_tasks ? '' : '연결된 업무 없음'}</span></div>
+          ${n ? `<ul class="brk-tasks">${r.tasks.map((t) => `<li>${chip(t.status)}<a href="#task-${t.id}">${esc(t.title)}</a>${t.status !== 'done' && t.next_owner ? `<span class="brk-who"><small>다음 조치</small>${who(t.next_owner, 'mini')}</span>` : ''}</li>`).join('')}</ul>` : ''}${r.hidden_tasks ? `<p class="req-note lock">${icon('lock')}열람 제한 업무 ${r.hidden_tasks}건</p>` : ''}</li>`; };
+      return `<div class="brk" id="brk" role="region" aria-label="${head}"><div class="brk-head"><h3>${head}</h3><span class="brk-eq">완료 요구사항 <b>${d}개</b> / 전체 ${rs.length}개 = <b>${pc}%</b></span><button class="link" data-act="brk" data-v="${bk}">닫기</button></div>
+        <p class="brk-rule">요구사항은 연결된 업무가 모두 완료되면 완료로 계산됩니다. 후순위 요구사항은 제외됩니다.</p>
+        ${ms.map((m) => `<h4 class="brk-m"><span>${p.milestones.indexOf(m) + 1}단계</span>${esc(m.title)}<small>요구사항 ${m.requirements.filter((r) => r.status === 'done').length}/${m.requirements.length} 완료</small></h4><ul class="brk-list">${m.requirements.map(row).join('')}</ul>`).join('')}</div>`;
+    })();
+    const sinceLine = groups.length ? `<details class="brief-since"><summary>${sc && sc.at ? '미확인 변경' : '최근 변경'} 요구사항 <b>${groups.length}개</b></summary>
           <ul class="gap">${groups.map((g) => `<li><button class="gap-row" data-act="goto" data-v="req-${g.requirement.id}">${chip(g.requirement.status)}<b class="clip">${esc(g.requirement.title)}</b><span class="gap-what clip lv-${g.level}">${esc(g.headline)}${g.count > 1 ? ` <small>외 ${g.count - 1}건</small>` : ''}</span></button></li>`).join('')}</ul></details>` : '';
     // 목록: 지금 하는 중간 목표만 펼쳐 둔다. 끝난 것과 아직 오지 않은 것은 한 줄. 단, 막힘·보류·실패·내 차례인 요구사항은 접힌 중간 목표에서도 보인다.
     const miles = p.milestones.map((m, i) => {
@@ -365,22 +379,18 @@
     return `
       <header class="page-head row"><div><h1>${esc(p.name)}${p.id === 'p0' ? ' <span class="tag">실제 개발 현황</span>' : ''}</h1>
         <p class="goal-line"><span>목표</span>${esc(p.goal)}</p></div></header>
-      ${mapOpen}<div class="dash-row">${headline}${map0}</div>${sinceLine}</section>
+      ${mapOpen}<div class="dash-row">${headline}${map0}</div>${brkPanel}${sinceLine}</section>
       ${(() => { // 현황 요약 카드: 화면에 이미 온 값에서 계산한다(저장하지 않음).
-        const live = all.flatMap((r) => r.tasks.filter((t) => t.status !== 'done'));
-        const byWho = []; live.forEach((t) => { const u = t.next_owner; const k = u ? u.id : '-'; let e = byWho.find((x) => x.k === k); if (!e) byWho.push(e = { k, u, n: 0 }); e.n++; });
-        byWho.sort((x, y) => (y.k === S.viewer) - (x.k === S.viewer) || y.n - x.n); const mx = Math.max(1, ...byWho.map((x) => x.n));
         const sg = ['impl', 'func', 'field', 'deploy'].map((k) => { const xs = all.map((r) => (r.stages || []).find((x) => x.key === k)).filter((x) => x && x.state !== 'na'); return { k, n: xs.length, pass: xs.filter((x) => x.state === 'pass').length, fail: xs.filter((x) => x.state === 'fail' || x.state === 'redo').length }; }).filter((x) => x.n);
         const mineN = myDec + myHand;
         return `<section class="dash" aria-label="현황 요약">
-          ${mineN ? `<a class="dc dc-me" href="#home"><h3>내가 처리할 업무</h3><b>${mineN}<small>건</small></b><span>${[myDec ? `결정 ${myDec}` : '', myHand ? `인계받은 업무 ${myHand}` : ''].filter(Boolean).join(' · ')}</span></a>` : `<article class="dc dc-calm"><h3>내가 처리할 업무</h3><b>0<small>건</small></b><span>지금 내 차례인 업무가 없습니다</span></article>`}
-          <article class="dc"><div class="dc-head"><h3>요구사항 상태</h3>${f !== 'all' ? `<button class="link aside" data-act="filter" data-v="all">전체 보기</button>` : ''}</div><div class="dc-stack" aria-hidden="true">${counts.filter(([, n]) => n).map(([k, n]) => `<i class="ds-${k}" style="flex:${n}"></i>`).join('')}</div><div class="dc-leg" role="group" aria-label="상태로 걸러 보기">${counts.map(([k, n]) => `<button class="fbtn ${f === k ? 'on' : ''} ${n ? '' : 'zero'}" aria-pressed="${f === k}" data-act="filter" data-v="${f === k ? 'all' : k}"><i class="ds-${k}"></i>${STATUS[k]}<b>${n}</b></button>`).join('')}</div></article>
-          <article class="dc"><div class="dc-head"><h3>누구 차례인가</h3><span class="aside">남은 업무 ${live.length}건</span></div><ul class="dc-bars">${byWho.slice(0, byWho.length > 5 ? 4 : 5).map((x) => `<li class="${x.u && x.u.id === S.viewer ? 'mine' : ''}"><span>${x.u ? esc(x.u.name) + (twin(x.u) ? `<small>${esc(x.u.team)}</small>` : '') + (x.u.id === S.viewer ? '<span class="sr"> (나)</span>' : '') : '정해지지 않음'}</span><i style="--w:${Math.round((x.n / mx) * 100)}%"></i><b>${x.n}</b></li>`).join('') || '<li class="none">남은 업무가 없습니다</li>'}${byWho.length > 5 ? `<li class="rest">외 ${byWho.length - 4}명 ${byWho.slice(4).reduce((a, x) => a + x.n, 0)}건</li>` : ''}</ul></article>
+          ${mineN ? `<a class="dc dc-me" href="#home"><h3>처리할 업무</h3><b>${mineN}<small>건</small></b><span>${[myDec ? `결정 ${myDec}` : '', myHand ? `인계받은 업무 ${myHand}` : ''].filter(Boolean).join(' · ')}</span></a>` : `<article class="dc dc-calm"><h3>처리할 업무</h3><b>0<small>건</small></b><span>현재 처리할 업무가 없습니다</span></article>`}
+          <article class="dc"><div class="dc-head"><h3>요구사항 상태</h3>${f !== 'all' ? `<button class="link aside" data-act="filter" data-v="all">전체 보기</button>` : ''}</div><div class="dc-stack" aria-hidden="true">${counts.filter(([, n]) => n).map(([k, n]) => `<i class="ds-${k}" style="flex:${n}"></i>`).join('')}</div><div class="dc-leg" role="group" aria-label="상태별 조회">${counts.map(([k, n]) => `<button class="fbtn ${f === k ? 'on' : ''} ${n ? '' : 'zero'}" aria-pressed="${f === k}" data-act="filter" data-v="${f === k ? 'all' : k}"><i class="ds-${k}"></i>${STATUS[k]}<b>${n}</b></button>`).join('')}</div></article>
           <article class="dc"><div class="dc-head"><h3>검증 단계</h3><span class="aside">통과 / 대상</span></div><ul class="dc-bars sg">${sg.map((x) => `<li><span>${SG_NAME[x.k]}</span><i class="${x.fail ? 'has-fail' : ''}" style="--w:${Math.round((x.pass / x.n) * 100)}%"></i><b>${x.pass}<small>/${x.n}</small></b>${x.fail ? `<span class="bad">실패·재검증 ${x.fail}</span>` : ''}</li>`).join('') || '<li class="none">검증 대상이 없습니다</li>'}</ul></article></section>`;
       })()}
-      <div class="filters" role="group" aria-label="상태로 걸러 보기"><span class="lv-name">요구사항</span>
-        ${f !== 'all' ? `<span class="f-now">${STATUS[f]}만 보는 중 <button class="link" data-act="filter" data-v="all">전체 보기</button></span>` : `<span class="f-now">전체 ${all.length}개</span>`}
-        <details class="rs-help"><summary>검증 단계 표시 보기</summary><span class="rs-key">${['pass', 'part', 'fail', 'redo', 'none', 'na'].map((k) => `<span class="rs-ex"><i class="rs-d rs-${k}"></i>${SG_WORD[k]}</span>`).join('')}<span class="rs-order">칸 순서: 구현 → 제3자 기능 검증 → 실사용자 검증 → 운영 배포</span></span></details></div>
+      <div class="filters" role="group" aria-label="상태별 조회"><span class="lv-name">요구사항</span>
+        ${f !== 'all' ? `<span class="f-now">${STATUS[f]} 상태만 표시 <button class="link" data-act="filter" data-v="all">전체 보기</button></span>` : `<span class="f-now">전체 ${all.length}개</span>`}
+        <details class="rs-help"><summary>검증 단계 범례</summary><span class="rs-key">${['pass', 'part', 'fail', 'redo', 'none', 'na'].map((k) => `<span class="rs-ex"><i class="rs-d rs-${k}"></i>${SG_WORD[k]}</span>`).join('')}<span class="rs-order">칸 순서: 구현 → 제3자 기능 검증 → 실사용자 검증 → 운영 배포</span></span></details></div>
       <div class="spine">${miles}</div>
       ${f !== 'all' && !all.some(show) ? `<div class="empty"><b>${STATUS[f]} 상태인 요구사항이 없습니다</b><p><button class="btn" data-act="filter" data-v="all">전체 보기</button></p></div>` : ''}
       <details class="later" ${focus && p.later.some((r) => r.id === focus) ? 'open' : ''}><summary>후순위 요구사항 ${p.later.length}개 <span>현재 범위 외 · 진척에서 제외</span></summary>
@@ -438,7 +448,7 @@
     const sysNext = /통과를 확인하고 업무를 완료 처리한다$/.test(d.next_action || '');
     if (sysNext && notes.some((n) => n.includes('효력을 잃으며'))) notes.push(`다음 조치는 ‘${fst.label}${eul(fst.label)} 다시 요청한다’로 변경됩니다.`);
     return `<section class="panel confirm" aria-labelledby="cf-h"><h2 id="cf-h">저장 시 변경 내용</h2>
-      ${rows.length ? `<div class="scroll-x"><table class="diff"><thead><tr><th>항목</th><th>지금</th><th>저장 후</th></tr></thead><tbody>
+      ${rows.length ? `<div class="scroll-x"><table class="diff"><thead><tr><th>항목</th><th>현재</th><th>저장 후</th></tr></thead><tbody>
         ${rows.map((r) => `<tr><th>${esc(r.label)}</th><td class="from">${esc(r.from)}</td><td class="to">${esc(r.to)}</td></tr>`).join('')}</tbody></table></div>
         ${notes.length ? `<div class="note will ${notes.some((n) => /효력을 잃|종전 기준|미실시|실패 결과가 있습니다|다른 코드 변경 번호/.test(n)) ? 'warn' : ''}"><b>${icon('changes')}저장 시</b><ul>${notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul></div>` : ''}` : '<p class="muted">바뀐 항목이 없습니다.</p>'}
       ${noPass ? `<p class="note err" role="alert">${!t.may_complete ? `완료 처리는 업무 담당자와 프로젝트 책임자(${esc(nameP(t.project_owner))})만 할 수 있습니다.` : `${fst.state !== 'pass' ? `현행 기준 ${esc(fst.label)}${iga(fst.label)} ‘${esc(fst.text)}’ 상태여서` : t.decision_open ? '결정 대기 중이어서' : t.failing.length ? `${esc(t.failing.join(', '))} 상태여서` : '현행 기준의 구현 완료 보고가 없어'} 완료 처리할 수 없습니다.`}</p>` : ''}
@@ -799,6 +809,7 @@
     else if (act === 'decide') save({ method: 'POST', path: `tasks/${S.task.id}/decision`, body: { option: S.ui.option, rev: S.task.rev } });
     else if (act === 'rec-open') { S.ui.rec = true; S.ui.recHero = v === 'pass'; S.ui.cv = S.task.criteria_version; S.ui.rev = S.task.rev; S.ui.seenImpl = S.task.latest_impl; if (v === 'pass') S.ui.after = S.task.status !== 'doing' ? 'keep' : S.task.assignee && S.task.assignee.id === S.viewer ? 'review' : S.task.did_work.includes(S.viewer) ? 'work' : 'keep'; await render(); const el = document.getElementById('rec-form'); el.scrollIntoView({ block: 'center' }); document.getElementById('r-body').focus(); }
     else if (act === 'rec-close') { S.ui.rec = false; render(); }
+    else if (act === 'brk') { S.ui.brk = S.ui.brk === v ? null : v; render().then(() => { const el = document.getElementById('brk'); const b = document.querySelector(`.ring-b[data-v="${v}"], .dc-donut[data-v="${v}"]`); if (b) b.focus({ preventScroll: true }); if (el) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }); }
     else if (act === 'goto') { if (!document.getElementById(v) && S.ui.filter && S.ui.filter !== 'all') { S.ui.filter = 'all'; render().then(() => goto(v)); } else goto(v); } // 걸러 보는 중이라 그 중간 목표가 안 보이면 걸러 보기를 풀고 간다
     else if (act === 'stage') { const d = document.getElementById('sgd-' + v); if (d) { d.hidden = !d.hidden; b.setAttribute('aria-expanded', String(!d.hidden)); (S.ui.stages = S.ui.stages || {})[v] = !d.hidden; } }
     else if (act === 'sect') setSect(v, document.getElementById('sect-' + v).hidden);

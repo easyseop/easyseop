@@ -48,16 +48,16 @@
         start: '배포 실패율 12%', finish: '배포 실패율 6%',
         members: ['u_me', 'u_dev', 'u_jisu1', 'u_jisu2', 'u_new', 'ai_claude', 'ai_codex'],
         milestones: [
-          { id: 'm1', title: '문제 있는 변경을 미리 걸러 낸다', requirements: [
+          { id: 'm1', title: '문제 있는 변경을 배포 전에 걸러 낸다', requirements: [
             { id: 'r1', title: '배포 전에 자동 시험과 설정 검사를 거친다' },
             { id: 'r2', title: '새 버전을 일부 서버에 먼저 내보내고 이상이 없을 때만 넓힌다' },
           ] },
-          { id: 'm2', title: '개발팀이 직접 배포하고 되돌린다', requirements: [
+          { id: 'm2', title: '개발팀이 서비스를 직접 배포하고 되돌린다', requirements: [
             { id: 'r3', title: '개발팀이 운영팀에 요청하지 않고 배포를 직접 되돌린다' },
             { id: 'r4', title: '배포하기 전에 배포 금지 시간인지 미리 안내한다' },
             { id: 'r5', title: '배포·되돌리기 결과를 서비스 담당자에게 알린다' },
           ] },
-          { id: 'm3', title: '효과를 확인한다', requirements: [
+          { id: 'm3', title: '배포 실패율이 줄었는지 확인한다', requirements: [
             { id: 'r6', title: '서비스별 배포 실패율을 개편 전후로 비교한다' },
             { id: 'r7', title: '개발팀 2곳에서 2주간 시범 운영한다' },
           ] },
@@ -73,11 +73,11 @@
         start: '수작업 3일', finish: '하루 안에 확정',
         members: ['u_me', 'u_dev', 'u_jisu1', 'u_jisu2', 'ai_codex'],
         milestones: [
-          { id: 'm21', title: '초안이 자동으로 만들어진다', requirements: [
+          { id: 'm21', title: '점검 보고서 초안이 자동으로 작성된다', requirements: [
             { id: 'r21', title: '서버 상태와 계정 변경 기록을 매일 모은다' },
             { id: 'r22', title: '정기 점검 보고서 초안을 자동으로 만든다' },
           ] },
-          { id: 'm22', title: '검수하고 확정한다', requirements: [
+          { id: 'm22', title: '보고서 초안을 검수하고 확정본을 보낸다', requirements: [
             { id: 'r23', title: '점검 대상에서 빠진 서버가 없는지 검수한다' },
             { id: 'r24', title: '관리자 권한 예외 계정을 따로 검토한다' },
             { id: 'r25', title: '확정본을 서비스 담당 팀에 보낸다' },
@@ -212,24 +212,24 @@
       start: '기존 자료 없음', finish: '첫 사용자 세 유형 통과',
       members: ['u_me', 'u_dev', 'ai_claude', 'ai_verifier'],
       milestones: [
-        { id: 'm01', title: '홈에서 찾고 상세에서 확인한다', requirements: [
+        { id: 'm01', title: '처리할 업무를 홈에서 찾고 업무 상세에서 확인한다', requirements: [
           { id: 'r01', title: '홈에서 판단 대기 업무와 인계받은 업무를 구분해 보여 준다' },
           { id: 'r02', title: '업무 상세를 읽기 상태로 열고 상태·담당자·다음 조치를 먼저 보여 준다' },
           { id: 'r03', title: '저장 전에는 바뀌는 내용을, 저장 후에는 반영 여부와 다음 조치를 보여 준다' },
           { id: 'r18', title: '마지막 확인 이후의 변경을 홈에서 먼저 보여 준다' },
         ] },
-        { id: 'm02', title: '요구사항으로 진척을 본다', requirements: [
+        { id: 'm02', title: '프로젝트 진척을 요구사항 단위로 본다', requirements: [
           { id: 'r04', title: '프로젝트 목표에서 중간 목표, 요구사항, 업무로 내려가며 진척을 본다' },
           { id: 'r05', title: '검색 결과에서 상위 요구사항과 검증 이력을 연다' },
         ] },
-        { id: 'm03', title: '인계와 검증을 믿을 수 있다', requirements: [
+        { id: 'm03', title: '인계 기록과 검증 결과를 믿을 수 있다', requirements: [
           { id: 'r06', title: '저장을 재시도해도 결과는 한 건만 남는다' },
           { id: 'r07', title: '열람 권한이 없는 사람과 이름이 같은 다른 사람에게 업무·자료를 보이지 않는다' },
           { id: 'r08', title: '구현·제3자 기능 검증·실사용자 검증·운영 배포와 종전 기준·현행 기준을 구분한다' },
           { id: 'r09', title: 'AI 현황에서 마지막으로 확인한 결과와 최근 조회 시각을 구분한다' },
           { id: 'r17', title: '근거를 확인할 수 있는 것(커밋, 시험 결과)과 서술만 있는 것으로 나눠 보여 준다' },
         ] },
-        { id: 'm04', title: '실제 첫 사용자가 통과한다', requirements: [
+        { id: 'm04', title: '실제 첫 사용자가 핵심 과제를 끝낸다', requirements: [
           { id: 'r10', title: '비개발자·개발자·AI 도구 첫 사용자가 도움 없이 핵심 과제를 끝낸다' },
         ] },
       ],
@@ -254,7 +254,7 @@
       start: '진행 상황이 대화 안에만 남음', finish: 'AI 작업 한 건의 여정이 Thread에 남음',
       members: ['u_me', 'ai_claude', 'ai_verifier'],
       milestones: [
-        { id: 'm31', title: 'AI가 Thread를 읽고 쓴다', requirements: [
+        { id: 'm31', title: 'AI가 Thread의 업무를 읽고 기록을 남긴다', requirements: [
           { id: 'r31', title: 'AI가 자신에게 온 업무와 인계 내용을 명령 한 줄로 읽는다' },
           { id: 'r32', title: 'AI가 결과 기록, 인계, 검증 요청을 명령 한 줄로 남긴다' },
           { id: 'r33', title: '코드 변경 번호와 시험 결과를 저장소에서 직접 읽어 근거로 붙인다' },
@@ -263,11 +263,11 @@
           { id: 'r34', title: 'AI가 요구사항 아래에 업무를 등록한다' },
           { id: 'r35', title: 'AI가 선택지와 함께 사람에게 결정을 요청한다' },
         ] },
-        { id: 'm33', title: '사람이 따라갈 수 있게 보고한다', requirements: [
+        { id: 'm33', title: 'AI가 사람이 따라갈 수 있게 작업을 보고한다', requirements: [
           { id: 'r36', title: 'Claude Code 스킬이 언제 무엇을 기록할지 안내하고, 보고에서는 업무를 번호가 아닌 제목으로 부른다' },
           { id: 'r37', title: '자잘한 메모는 업무 안에만 남기고, 사람이 알아야 할 변화만 변경 목록에 올린다' },
         ] },
-        { id: 'm34', title: '이미 하던 작업을 이어 온다', requirements: [
+        { id: 'm34', title: '기존 AI 세션의 작업을 Thread로 가져온다', requirements: [
           { id: 'r43', title: '기존 Claude Code 세션의 작업 내역을 읽어 업무와 기록으로 가져온다' },
           { id: 'r44', title: '검증 기록에 검증자가 실제로 본 코드 변경 번호를 남겨 구현 보고와 대조한다' },
         ] },

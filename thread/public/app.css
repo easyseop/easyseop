@@ -1019,7 +1019,7 @@ html, body { overflow-x: clip; }
 .ring-t .cnt { font-size: 12px; color: var(--ink-3); }
 .ring.ms-current .ring-t .ring-step { color: var(--thread-ink); }
 
-.dash { display: grid; grid-template-columns: .8fr 1.3fr 1.2fr 1.3fr; gap: 12px; margin: 0 0 20px; }
+.dash { display: grid; grid-template-columns: .8fr 1.4fr 1.4fr; gap: 12px; margin: 0 0 20px; }
 .dc { background: var(--sheet); border: 1px solid var(--hair); border-radius: var(--r-panel); box-shadow: var(--lift); padding: 16px; display: grid; gap: 12px; align-content: start; min-width: 0; }
 .dc h3 { font-size: 13px; font-weight: 650; color: var(--ink-2); }
 .dc-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
@@ -1071,3 +1071,33 @@ html, body { overflow-x: clip; }
 
 /* 검증 단계 칸: 실패는 색만이 아니라 빗금으로도 통과와 구분된다 */
 .rs-fail { background: repeating-linear-gradient(135deg, var(--blocked) 0 2.5px, var(--paper) 2.5px 4.5px); }
+
+/* 진척 내역: 도넛·고리를 누르면 그 퍼센트가 어떤 요구사항·업무로 계산됐는지 그 자리에서 펼친다 */
+button.dc-donut { border: 0; background: none; padding: 0; cursor: pointer; border-radius: 50%; font: inherit; color: inherit; }
+button.dc-donut:hover .d-bg { stroke: var(--rule-strong); }
+.brk-open { justify-self: start; font-size: 13px; }
+.ring-b { align-items: center; }
+.ring-b .chev { flex: none; width: 7px; height: 7px; margin-left: auto; border-right: 1.8px solid var(--ink-3); border-bottom: 1.8px solid var(--ink-3); transform: rotate(45deg); transition: transform .18s var(--ease); }
+.ring-b[aria-expanded="true"] .chev { transform: rotate(-135deg); }
+.ring-b[aria-expanded="true"] { background: var(--thread-tint); }
+.brk { margin-top: 16px; padding: 16px 20px 8px; border: 1px solid var(--thread-line); border-radius: 14px; background: var(--paper); }
+.brk-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
+.brk-head h3 { margin: 0; font-size: 15px; font-weight: 700; }
+.brk-eq { font-size: 14px; color: var(--ink-2); } .brk-eq b { color: var(--ink); font-weight: 700; }
+.brk-head > .link { margin-left: auto; font-size: 13px; }
+.brk-rule { margin: 4px 0 8px; font-size: 13px; color: var(--ink-3); }
+.brk-m { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 12px 0 0; padding-top: 12px; border-top: 1px solid var(--rule); font-size: 14px; font-weight: 700; }
+.brk-m span { color: var(--thread); font-size: 13px; } .brk-m small { margin-left: auto; font-size: 13px; font-weight: 500; color: var(--ink-3); }
+.brk-list, .brk-tasks { list-style: none; margin: 0; padding: 0; }
+.brk-req { padding: 8px 0; }
+.brk-req + .brk-req { border-top: 1px solid var(--rule); }
+.brk-r { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; align-items: baseline; gap: 12px; }
+.brk-r .chip, .brk-tasks .chip { justify-self: start; }
+.brk-t { text-align: left; font-weight: 600; color: var(--ink); }
+.brk-n { font-size: 13px; color: var(--ink-3); white-space: nowrap; }
+.brk-tasks { margin: 4px 0 0 88px; }
+.brk-tasks li { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; align-items: baseline; gap: 12px; padding: 4px 0; font-size: 14px; }
+.brk-tasks a { color: var(--ink-2); }
+.brk-who { display: inline-flex; align-items: baseline; gap: 6px; font-size: 13px; white-space: nowrap; } .brk-who small { color: var(--ink-3); }
+.brk .req-note { margin: 4px 0 0 88px; }
+@media (max-width: 760px) { .brk-tasks, .brk .req-note { margin-left: 16px; } .brk-r, .brk-tasks li { grid-template-columns: auto minmax(0, 1fr); } .brk-n, .brk-who { grid-column: 2; } }
