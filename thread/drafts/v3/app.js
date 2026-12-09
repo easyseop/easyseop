@@ -502,6 +502,8 @@
     const f3 = t.stages.find((x) => x.key === 'func');
     const later = k !== 'impl' && f3 && f3.state === 'pass' ? (t.stages.find((x) => !['impl', 'func'].includes(x.key) && x.state === 'fail') || t.stages.find((x) => !['impl', 'func'].includes(x.key) && x.state === 'redo') || t.stages.find((x) => !['impl', 'func'].includes(x.key) && x.state === 'none')) : null;
     const again = !!later && later.state !== 'none'; // 뒤 단계를 처음 요청하는 것인지, 실패·무효 뒤 다시 요청하는 것인지
+    // 받아야 할 검증이 남지 않았으면(모두 통과, 또는 완료 조건이 아닌 운영 배포만 남음) 주 버튼의 기본 선택은 인계하지 않음이다.
+    if (S.ui.afterAuto && after === 'review' && f3 && f3.state === 'pass' && (!later || (!again && later.key === 'deploy'))) { after = 'keep'; S.ui.after = 'keep'; }
     const reviewStage = later || f3, reviewName = reviewStage ? reviewStage.label : '제3자 검수', reviewKey = reviewStage ? reviewStage.key : 'func';
     const okFor = (u) => (later ? u.kind !== 'ai' : !t.did_work.includes(u.id));
     const canReview = others.some(okFor);
@@ -780,6 +782,8 @@
     S.ui.draft = { title: v('f-title'), status: st, next_owner_id: v('f-owner'), blocked_reason: ['blocked', 'hold'].includes(st) ? v('f-reason') : '', next_action: v('f-next'), current_state: v('f-state'), done_criteria: v('f-criteria').split('\n').map((s) => s.trim()).filter(Boolean) };
   }
   function keepTyped() { const b = document.getElementById('r-body'); if (b && S.ui.rec) { const v = (id) => { const el = document.getElementById(id); return el ? el.value.trim() : ''; }; S.ui.body = b.value; S.ui.evidence = v('r-evidence'); S.ui.commit = v('r-commit'); S.ui.tp = v('r-tp'); S.ui.tt = v('r-tt'); } }
+  // 양식의 선택(종류·결과·인계·대상)을 바꾸면 서버를 다시 읽지 않고 양식만 그 자리에서 다시 그린다. 응답을 기다리는 틈이 없어 치던 글과 초점이 끊기지 않는다.
+  function paintRec() { const f = document.getElementById('rec-form'); if (f && S.task) { f.outerHTML = recordForm(S.task); return Promise.resolve(); } return render(); }
   function keepRec() { const b = document.getElementById('r-body'); if (b) { const v = (id) => { const el = document.getElementById(id); return el ? el.value.trim() : ''; }; S.ui.body = b.value; S.ui.evidence = v('r-evidence'); S.ui.commit = v('r-commit'); S.ui.tp = v('r-tp'); S.ui.tt = v('r-tt'); if (document.getElementById('r-to')) { S.ui.to = v('r-to'); S.ui.act = v('r-act'); } } }
   // 접힌 곳 안에 있는 것을 찾아갈 때는 그 위의 접힌 것들을 모두 연다.
   function setSect(id, on) { const body = document.getElementById('sect-' + id); if (!body) return; body.hidden = !on; body.parentElement.classList.toggle('open', on); const tg = body.parentElement.querySelector('.sect-tog'); if (tg) tg.setAttribute('aria-expanded', String(on)); (S.ui.sect = S.ui.sect || {})[id] = on; }
@@ -810,7 +814,7 @@
     else if (act === 'edit-back') { S.ui.mode = 'edit'; render(); }
     else if (act === 'edit-save') { const { fields } = draftDiff(S.ui.base, S.ui.draft); save({ method: 'PATCH', path: 'tasks/' + S.ui.base.id, body: { rev: S.ui.base.rev, fields } }); }
     else if (act === 'decide') save({ method: 'POST', path: `tasks/${S.task.id}/decision`, body: { option: S.ui.option, rev: S.task.rev } });
-    else if (act === 'rec-open') { S.ui.rec = true; S.ui.recHero = v === 'pass'; S.ui.cv = S.task.criteria_version; S.ui.rev = S.task.rev; S.ui.seenImpl = S.task.latest_impl; if (v === 'pass') S.ui.after = S.task.status !== 'doing' ? 'keep' : S.task.assignee && S.task.assignee.id === S.viewer ? 'review' : S.task.did_work.includes(S.viewer) ? 'work' : 'keep'; await render(); const el = document.getElementById('rec-form'); el.scrollIntoView({ block: 'center' }); document.getElementById('r-body').focus(); }
+    else if (act === 'rec-open') { S.ui.rec = true; S.ui.recHero = v === 'pass'; S.ui.cv = S.task.criteria_version; S.ui.rev = S.task.rev; S.ui.seenImpl = S.task.latest_impl; if (v === 'pass') S.ui.afterAuto = true; if (v === 'pass') S.ui.after = S.task.status !== 'doing' ? 'keep' : S.task.assignee && S.task.assignee.id === S.viewer ? 'review' : S.task.did_work.includes(S.viewer) ? 'work' : 'keep'; await render(); const el = document.getElementById('rec-form'); el.scrollIntoView({ block: 'center' }); document.getElementById('r-body').focus(); }
     else if (act === 'rec-close') { S.ui.rec = false; render(); }
     else if (act === 'brk') { S.ui.brk = S.ui.brk === v ? null : v; render().then(() => { const el = document.getElementById('brk'); const b = document.querySelector(`.ring-b[data-v="${v}"], .dc-donut[data-v="${v}"]`); if (b) b.focus({ preventScroll: true }); if (el) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }); }
     else if (act === 'goto') { if (!document.getElementById(v) && S.ui.filter && S.ui.filter !== 'all') { S.ui.filter = 'all'; render().then(() => goto(v)); } else goto(v); } // 걸러 보는 중이라 그 중간 목표가 안 보이면 걸러 보기를 풀고 간다
@@ -828,12 +832,12 @@
     const act = e.target.dataset.act;
     if ((S.pending || S.saving) && act) { paintFlash(); return; }
     if (act === 'pick') { S.ui.option = e.target.value; render().then(() => { const el = document.getElementById('opt-' + S.ui.option); if (el) el.focus({ preventScroll: true }); const w = document.getElementById('will'); if (w) w.scrollIntoView({ block: 'nearest' }); }); }
-    else if (act === 'rec-kind') { keepRec(); if (S.ui.act && /(결과를 (검증|검수)하고 (검증|검수) 결과를 기록한다|다시 확인하고 결과를 기록한다|다시 배포하고 결과를 기록한다|수행하고 결과를 기록한다)$/.test(S.ui.act)) S.ui.act = null; /* 손대지 않은 기본 요청 문구는 종류에 맞게 다시 채운다 */ S.ui.kind = e.target.value; if (e.target.value === 'impl' && (!S.ui.after || S.ui.after === 'keep')) { S.ui.after = 'review'; S.ui.to = ''; S.ui.act = null; } else if (!['note', 'impl'].includes(e.target.value) && S.ui.after === 'review') { S.ui.after = 'keep'; S.ui.to = ''; S.ui.act = null; } render().then(() => document.getElementById('r-kind').focus()); }
-    else if (act === 'rec-outcome') { const fid = e.target.id; keepRec(); S.ui.outcome = e.target.value; render().then(() => { const el = document.getElementById(fid); if (el) el.focus({ preventScroll: true }); }); }
+    else if (act === 'rec-kind') { keepRec(); if (S.ui.act && /(결과를 (검증|검수)하고 (검증|검수) 결과를 기록한다|다시 확인하고 결과를 기록한다|다시 배포하고 결과를 기록한다|수행하고 결과를 기록한다)$/.test(S.ui.act)) S.ui.act = null; /* 손대지 않은 기본 요청 문구는 종류에 맞게 다시 채운다 */ S.ui.kind = e.target.value; if (e.target.value === 'impl' && (!S.ui.after || S.ui.after === 'keep')) { S.ui.after = 'review'; S.ui.to = ''; S.ui.act = null; } else if (!['note', 'impl'].includes(e.target.value) && S.ui.after === 'review') { S.ui.after = 'keep'; S.ui.to = ''; S.ui.act = null; } paintRec().then(() => document.getElementById('r-kind').focus()); }
+    else if (act === 'rec-outcome') { const fid = e.target.id; keepRec(); S.ui.outcome = e.target.value; paintRec().then(() => { const el = document.getElementById(fid); if (el) el.focus({ preventScroll: true }); }); }
     else if (act === 'drop') S.dropNext = e.target.checked;
     else if (e.target.id === 'f-status') { document.getElementById('f-reason-wrap').hidden = !['blocked', 'hold'].includes(e.target.value); document.getElementById('f-reason-l').textContent = e.target.value === 'hold' ? '보류 사유' : '막힘 사유'; }
-    else if (act === 'rec-to') { keepRec(); render().then(() => { const el = document.getElementById('r-to'); if (el) el.focus(); }); }
-    else if (act === 'rec-after') { const fid = e.target.id; keepRec(); S.ui.after = e.target.value; S.ui.act = null; S.ui.to = ''; render().then(() => { const el = document.getElementById(fid); if (el) el.focus({ preventScroll: true }); }); }
+    else if (act === 'rec-to') { keepRec(); paintRec().then(() => { const el = document.getElementById('r-to'); if (el) el.focus(); }); }
+    else if (act === 'rec-after') { const fid = e.target.id; keepRec(); S.ui.after = e.target.value; S.ui.afterAuto = false; S.ui.act = null; S.ui.to = ''; paintRec().then(() => { const el = document.getElementById(fid); if (el) el.focus({ preventScroll: true }); }); }
   });
   document.addEventListener('toggle', (e) => { if (e.target.id === 'r-proof') S.ui.proofOpen = e.target.open; }, true);
   document.addEventListener('submit', (e) => {
