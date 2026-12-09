@@ -233,7 +233,7 @@ async def _owner_error_page(request: Request, exc: Exception):
 <b>{_html.escape(summary)}</b></div>
 <h2 style="font-size:15px;margin-top:14px">🩺 서버 상태</h2>
 <pre style="font-size:12px;white-space:pre-wrap;word-break:break-all;background:#eff6ff;padding:10px;border-radius:8px">{_html.escape(diag)}</pre>
-<pre style="font-size:11px;white-space:pre-wrap;word-break:break-all;background:#f5f5f5;padding:10px;border-radius:8px">{_html.escape(tb_text[-6000:])}</pre>
+<pre style="font-size:11px;white-space:pre-wrap;word-break:break-all;background:#f5f5f5;padding:10px;border-radius:8px">{_html.escape(tb_text if len(tb_text) <= 7000 else tb_text[:1500] + "\n... (중간 생략) ...\n" + tb_text[-5000:])}</pre>
 <p><a href="/">← 홈으로</a></p></div>"""
     else:
         inner = f"""<div style="{box};text-align:center">
