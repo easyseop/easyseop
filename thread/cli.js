@@ -206,10 +206,10 @@ async function resolveProject(ref) {
 // pool은 지정할 수 있는 사람. pool에는 없지만 구성원(all) 가운데 있는 사람을 지정하면 그대로 보내, 안 되는 이유를 서버가 답하게 한다.
 // 요구사항: id 또는 이름의 일부. 여러 건이 맞으면 후보를 보여 주고 멈춘다.
 async function resolveReq(ref) {
-  const ps = (await api('GET', 'home')).projects, all = [];
-  for (const p of ps) { const d = await api('GET', 'projects/' + p.id); d.milestones.forEach((m) => m.requirements.forEach((r) => all.push({ id: r.id, title: r.title, project: p.name }))); (d.later || []).forEach((r) => all.push({ id: r.id, title: r.title, project: p.name })); }
-  const hit = all.filter((r) => r.id === ref || r.title === ref);
-  const found = hit.length ? hit : all.filter((r) => r.title.includes(ref));
+  const ps = (await api('GET', 'home')).projects, all = [], off = [];
+  for (const p of ps) { const d = await api('GET', 'projects/' + p.id); d.milestones.forEach((m) => m.requirements.forEach((r) => all.push({ id: r.id, title: r.title, project: p.name }))); (d.later || []).forEach((r) => all.push({ id: r.id, title: r.title, project: p.name })); d.cancelled.forEach((r) => off.push({ id: r.id, title: r.title, project: p.name })); }
+  const pick = (list) => { const hit = list.filter((r) => r.id === ref || r.title === ref); return hit.length ? hit : list.filter((r) => r.title.includes(ref)); };
+  const live = pick(all), found = live.length ? live : pick(off); // 취소된 요구사항은 다른 것이 없을 때만 가리킨다. 거절 사유는 서버가 답한다
   if (found.length === 1) return found[0].id;
   if (!found.length) return ref; // 서버가 사유와 함께 거절한다
   fail('여러 요구사항이 해당합니다. 이름을 더 길게 적거나 id를 쓰세요.\n' + found.map((r) => `  ${r.title} — ${r.project} (요구사항 id ${r.id})`).join('\n'));
@@ -233,7 +233,7 @@ async function resolveTask(ref) {
   const found = (await api('GET', 'search?q=' + encodeURIComponent(ref))).results.filter((t) => t.title.toLowerCase().includes(ref.toLowerCase()));
   if (found.length === 1) return (await api('GET', 'tasks/' + found[0].id)).task;
   if (!found.length) fail(`‘${ref}’에 해당하는 업무를 찾지 못했습니다.`);
-  fail('여러 업무가 해당합니다. 제목을 더 길게 적거나 id를 쓰세요.\n' + found.map((t) => `  ${t.title} (${t.id})`).join('\n'));
+  fail('여러 업무가 해당합니다. 제목을 더 길게 적거나 id를 쓰세요.\n' + found.map((t) => `  ${t.requirement.cancelled ? '[취소된 요구사항] ' : ''}${t.title} (${t.id})`).join('\n'));
 }
 
 const sh = (cmd) => { try { return execSync(cmd, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; } };
@@ -273,6 +273,9 @@ function runTest(cmd) {
   return { proof, ok: r.status === 0 && passed === total };
 }
 
+const stamp = (iso) => iso.slice(0, 16).replace('T', ' ') + ' UTC';
+// 진척 한마디. 현재 범위에 요구사항이 없는 것은 완료가 아니다.
+const progressText = (g) => (g.state === 'none' ? '현재 범위의 요구사항 없음' : `요구사항 ${g.total}개 중 ${g.done}개 완료`);
 const who = (u) => (u ? `${u.name}(${u.team})` : '없음');
 // 완료의 근거가 될 통과가 구현 보고와 다른 코드 변경 번호에서 나왔으면, 저장하기 전에 알리고 멈춘다. 막지는 않는다.
 function offCheck(t, opt) {
@@ -296,7 +299,11 @@ function proofLine(x) {
   return parts.join(' · ');
 }
 function printTask(t) {
-  console.log(`${t.title}\n  상태 ${STATUS[t.status]} · 업무 담당자 ${who(t.assignee)} · ${t.project.name} › ${t.requirement.title}`);
+  if (t.cancelled) { // 취소된 요구사항의 업무: 지금 할 일로 읽히지 않게 다음 조치를 적지 않는다
+    console.log(`${t.title}\n  상위 요구사항이 취소되었습니다. 이어서 작업하지 마세요. 요구사항을 복원해야 업무를 계속할 수 있습니다.\n  ${who(t.cancelled.by)} 취소 · ${stamp(t.cancelled.at)} · 취소 사유: ${t.cancelled.reason}\n  업무 담당자 ${who(t.assignee)} · ${t.project.name} › ${t.requirement.title}\n  (id ${t.id})`);
+    return;
+  }
+  console.log(`${t.title}\n  상태 ${STATUS[t.status]} · 업무 담당자 ${who(t.assignee)} · ${t.project.name} › ${t.requirement.title}${t.milestone ? '' : ' (후순위 요구사항 · 현재 범위 외)'}`);
   if (t.blocked_reason) console.log(`  ${t.status === 'hold' ? '보류' : '막힘'} 사유: ${t.blocked_reason}`);
   if (t.status !== 'done') console.log(`  다음 조치: ${t.next_action} — ${who(t.next_owner)}`);
   console.log(`  (id ${t.id})`);
@@ -323,11 +330,11 @@ const CMD = {
     t.stages.forEach((s) => console.log(`  - ${s.label}: ${s.text}${s.current && proofLine(s.current) ? ` · ${proofLine(s.current)}` : ''}${s.previous ? ` (${s.previous.void_reason ? '직전 결과는 효력 없음' : s.previous.was_void ? `종전 기준 ${s.previous.version}차의 ‘${s.previous.text}’ 결과는 효력 없음` : `종전 기준 ${s.previous.version}차에서는 ${s.previous.text}`})` : ''}`));
     if (t.decision && !t.decision.chosen) {
       const d = t.decision;
-      console.log(`결정 대기: ${d.question} — 결정권자 ${who(d.owner)}${d.why ? `\n  결정이 필요한 이유: ${d.why}` : ''}`);
+      console.log(`${t.cancelled ? '취소 전의 결정 요청' : '결정 대기'}: ${d.question} — 결정권자 ${who(d.owner)}${d.why ? `\n  결정이 필요한 이유: ${d.why}` : ''}`);
       d.options.forEach((o, i) => console.log(`  ${i + 1}. ${o.label}${d.recommended === o.id ? ` [${who(d.requested_by)} 추천]` : ''}\n     영향: ${o.effect}\n     선택 시 다음 조치: ${o.next_action} — ${who(o.next_owner)}`));
     }
     if (t.materials.length) { console.log('자료:'); t.materials.forEach((m) => console.log(`  - [${m.kind}] ${m.title}: ${m.summary}`)); }
-    console.log(`지정할 수 있는 사람: ${t.members.map((u) => `${u.name}(${u.team})`).join(', ')}`);
+    if (!t.cancelled) console.log(`지정할 수 있는 사람: ${t.members.map((u) => `${u.name}(${u.team})`).join(', ')}`);
     console.log('최근 기록:');
     t.records.slice(0, 5).forEach((r) => console.log(`  - [${r.kind_label}${r.outcome && r.kind !== 'impl' ? ' ' + (r.outcome === 'pass' ? '통과' : '실패') : ''}${r.void ? ' · 효력 없음' : ''}${r.is_stage && r.is_current_criteria === false ? ` · 종전 기준 ${r.criteria_version}차` : ''}] ${r.kind === 'edit' ? r.body.split('\n').join(' / ') : r.body.split('\n')[0]} — ${who(r.author)}${proofLine(r) ? `\n      근거: ${proofLine(r)}` : ''}`));
   },
@@ -335,19 +342,21 @@ const CMD = {
     const h = await api('GET', 'home'), sc = h.since;
     console.log(`${sc.at ? '미확인 변경' : '최근 변경'}: 요구사항 ${sc.req_total}개(변경 ${sc.total}건)${sc.at ? ` — ${sc.at.slice(0, 16).replace('T', ' ')} UTC 이후` : ''}`);
     sc.requirements.forEach((g) => {
-      console.log(`\n${g.project.name} › ${g.requirement.title}\n  ${g.level === 'me' ? '[나에게 온 것] ' : g.level === 'issue' ? '[이상] ' : ''}${g.headline}${g.count > 1 ? ` 외 ${g.count - 1}건` : ''} (요구사항 id ${g.requirement.id})`);
+      console.log(`\n${g.project.name} › ${g.requirement.title}${g.requirement.cancelled ? ' [취소된 요구사항]' : ''}\n  ${g.level === 'me' ? '[나에게 온 것] ' : g.level === 'issue' ? '[이상] ' : ''}${g.headline}${g.count > 1 ? ` 외 ${g.count - 1}건` : ''} (요구사항 id ${g.requirement.id})`);
       g.changes.forEach((c) => console.log(`    - ${c.text} — ${who(c.actor)} · ${c.at.slice(0, 16).replace('T', ' ')}\n      ${c.task_id ? `업무: ${c.task_title} (id ${c.task_id})` : '요구사항 자체의 변경'}`));
     });
     if (sc.total) console.log('\n읽기만 했습니다. 확인 처리는 화면의 ‘확인 처리’에서 사람이 합니다.');
   },
   async project({ pos }) {
     const p = await api('GET', 'projects/' + (await resolveProject(pos[0])).id);
-    console.log(`${p.name}: 요구사항 ${p.progress.total}개 중 ${p.progress.done}개 완료\n목표: ${p.goal}`);
-    p.milestones.forEach((m) => { console.log(`\n${m.title}`); m.requirements.forEach((r) => { console.log(`  [${STATUS[r.status]}] ${r.title} (요구사항 id ${r.id})`); r.tasks.forEach((t) => console.log(`      - [${STATUS[t.status]}] ${t.title} (id ${t.id})`)); if (r.hidden_tasks) console.log(`      - 열람 제한 업무 ${r.hidden_tasks}건 (내용은 볼 수 없음)`); }); });
+    console.log(`${p.name}: ${progressText(p.progress)}\n목표: ${p.goal}`);
+    p.milestones.forEach((m) => { console.log(`\n${m.title}${m.requirements.length ? '' : '\n  요구사항 없음'}`); m.requirements.forEach((r) => { console.log(`  [${STATUS[r.status]}] ${r.title} (요구사항 id ${r.id})`); r.tasks.forEach((t) => console.log(`      - [${STATUS[t.status]}] ${t.title} (id ${t.id})`)); if (r.hidden_tasks) console.log(`      - 열람 제한 업무 ${r.hidden_tasks}건 (내용은 볼 수 없음)`); }); });
+    if (p.later.length) { console.log('\n후순위 요구사항(현재 범위 외 · 진척에서 제외)'); p.later.forEach((r) => { console.log(`  ${r.title} (요구사항 id ${r.id})`); r.tasks.forEach((t) => console.log(`      - [${STATUS[t.status]}] ${t.title} (id ${t.id})`)); }); }
+    if (p.cancelled.length) { console.log('\n취소된 요구사항(진척에서 제외 · 이어서 작업하지 않음)'); p.cancelled.forEach((r) => { console.log(`  ${r.title} (요구사항 id ${r.id})\n      ${who(r.cancelled.by)} 취소 · ${stamp(r.cancelled.at)} · 취소 사유: ${r.cancelled.reason}`); r.tasks.forEach((t) => console.log(`      - ${t.title} (id ${t.id})`)); }); }
   },
   async projects() {
     const h = await api('GET', 'home');
-    h.projects.forEach((p) => console.log(`${p.name}: 요구사항 ${p.progress.total}개 중 ${p.progress.done}개 완료 (id ${p.id})`));
+    h.projects.forEach((p) => console.log(`${p.name}: ${progressText(p.progress)} (id ${p.id})`));
     if (!h.projects.length) console.log('속한 프로젝트가 없습니다.');
   },
   async people({ pos }) {
@@ -390,7 +399,7 @@ const CMD = {
     const seen = readSeen()[URL_BASE + '|' + t.id];
     if (!seen) fail(`먼저 thread show로 이 업무의 완료 조건과 구현 보고를 확인해 주세요. 확인한 내용에 대한 결과만 남길 수 있습니다: ${t.title}`);
     if (seen.criteria_version !== t.criteria_version || seen.latest_impl !== (t.latest_impl || null)) {
-      fail(`마지막으로 확인(show)한 뒤 ${seen.criteria_version !== t.criteria_version ? '완료 조건이 바뀌었습니다' : '구현이 다시 보고되었습니다'}. thread show로 다시 확인한 뒤 결과를 남겨 주세요: ${t.title}`);
+      fail(`마지막으로 확인(show)한 뒤 ${seen.criteria_version !== t.criteria_version ? (t.criteria_cause === 'requirement' ? '상위 요구사항이 바뀌었습니다' : '완료 조건이 바뀌었습니다') : '구현이 다시 보고되었습니다'}. thread show로 다시 확인한 뒤 결과를 남겨 주세요: ${t.title}`);
     }
     const proof = gitProof(opt, t.track === 'check', '검증 기록') || {};
     const evidence = opt.evidence;
@@ -445,6 +454,7 @@ const CMD = {
       // 저장할 때 거절될 요구사항이면 미리 알린다. 판단은 서버가 한다.
       let at;
       try { at = await api('GET', 'requirements/' + encodeURIComponent(opt.req)); } catch (e) { if (e.network) throw e; fail(`${e.message} (--req ${opt.req}) 요구사항 id는 thread project <프로젝트>로 확인합니다.`); }
+      if (!at.can_add_task) fail(`${at.add_task_refusal} (--req ${opt.req}) 요구사항 id는 thread project <프로젝트>로 확인합니다.`);
       console.log(`가져올 내용(아직 저장하지 않았습니다)\n\n상위 요구사항: ${at.project.name} › ${at.requirement.title}\n업무 제목: ${task.title}\n목표: ${task.goal}\n완료 조건:`);
       task.done_criteria.forEach((c) => console.log(`  - ${c}`));
       console.log(`다음 조치: ${task.next_action}\n상태: 시작 전 · 검증 단계는 모두 미실시로 둠\n\n메모로 남길 내용(서술 근거)\n${body.split('\n').map((l) => '  ' + l).join('\n')}`);
