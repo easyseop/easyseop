@@ -1108,3 +1108,28 @@ button.dc-donut:hover .d-bg { stroke: var(--rule-strong); }
 /* 내가 수정하는 사이 다른 사람이 바꾼 항목 */
 .diff tr.their td.from { background: var(--blocked-tint); }
 .their-tag { display: block; width: fit-content; margin-bottom: 4px; color: var(--blocked); background: var(--blocked-bg); border-radius: 5px; padding: 1px 6px; font-size: 12px; font-weight: 650; }
+
+/* ── 프로젝트 맨 위: 전체 진척은 한 번만 말한다 (2026-12-22) ──
+   한 줄(남은 양 · 예상 · 내가 처리할 업무) + 중간 목표별 구슬 한 줄. 상태 단추는 요구사항 목록 머리로 내렸다. */
+.top-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin-bottom: 12px; }
+.top-line .brief-big { display: flex; align-items: baseline; gap: 8px; margin: 0; font-size: 19px; }
+.top-line .brief-big .sub { font-size: 13px; font-weight: 550; color: var(--ink-3); letter-spacing: 0; }
+.top-line .brk-open { margin-left: auto; }
+.mine-go { display: inline-flex; align-items: baseline; gap: 8px; min-height: 32px; padding: 4px 12px; border: 1px solid var(--thread-line); border-radius: var(--r-ctl); background: var(--thread-tint); color: var(--thread-ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.mine-go b { font-weight: 750; }
+.mine-go span { font-size: 12px; font-weight: 550; }
+.mine-go:hover { border-color: var(--thread); }
+.rings { gap: 4px; }
+.ring-b { display: grid; gap: 8px; align-items: start; align-content: start; padding: 8px; height: 100%; cursor: pointer; font: inherit; color: inherit; }
+.ring-b .seg { flex: none; width: 100%; height: 32px; justify-content: flex-start; gap: 8px; padding: 0 12px; border-radius: 9px; }
+.ring-b .seg::before { left: 12px; right: 12px; }
+.ring-b .bd { background: var(--sheet); }
+.ring-b .seg.ms-current .bd { background: var(--thread-soft); }
+.ring-t b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ring.ms-upcoming .ring-t b { color: var(--ink-2); }
+.filters .dc-leg { gap: 4px; }
+.filters .dc-leg .fbtn { min-height: 32px; }
+.brk-sg { margin: 12px 0 4px; padding: 12px 0; border-top: 1px solid var(--hair); border-bottom: 1px solid var(--hair); max-width: 520px; }
+.brk-sg h4 { font-size: 13px; font-weight: 650; margin: 0 0 8px; }
+.brk-sg h4 small { margin-left: 8px; font-size: 12px; font-weight: 500; color: var(--ink-3); }
+@media (max-width: 1150px) { .ring { flex: 1 1 0; } .rings { flex-wrap: nowrap; } }
