@@ -421,7 +421,10 @@
   // 변경 목록의 한 건을 볼 수 있는가: 업무의 변경은 그 업무를 볼 수 있을 때, 요구사항의 변경은 프로젝트 구성원일 때.
   const seeChange = (state, c, uid) => (c.task_id ? canSee(state, state.tasks[c.task_id], uid) : isMember(state, c.project_id, uid));
   const AI_REQ = 'AI는 요구사항을 추가·변경·취소·복원할 수 없습니다. 무엇을 만들지는 사람이 정합니다. 프로젝트의 사람 구성원에게 요청해 주세요.';
-  const REQ_CANCELLED = '상위 요구사항이 취소되어 이 업무에는 기록하거나 수정할 수 없습니다. 요구사항을 복원한 뒤 다시 저장해 주세요.';
+  const REQ_CANCELLED = '상위 요구사항이 취소되어 이 업무에는 기록하거나 수정할 수 없습니다. 프로젝트의 사람 구성원이 요구사항을 복원한 뒤 다시 저장할 수 있습니다.';
+  // 후순위로 미룬 요구사항의 업무: 기록·인계·검증 요청·결정은 막지 않고 저장하되, 받는 사람의 처리할 업무에는 올리지 않는다. 그 사실을 저장 전 화면과 저장 결과가 이 문장으로 알린다.
+  const deferred = (state, rid) => { const fr = findReq(state, rid); return !!fr && !fr.milestone && !fr.req.cancelled; };
+  const LATER_NOTICE = '후순위 요구사항의 업무입니다. 현재 범위로 돌아올 때까지 담당자의 처리할 업무에 표시되지 않습니다.';
   function reqStatus(state, req) {
     const ts = tasksOfReq(state, req.id);
     if (!ts.length) return req.own_status || 'todo';
@@ -447,6 +450,7 @@
 
   // 만드는 업무는 네 단계를 모두 쓴다. 전달·조율 같은 업무는 다른 사람의 확인 한 단계만 쓴다.
   const eulCore = (w) => { const c = w.charCodeAt(w.length - 1); return c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 ? '을' : '를'; };
+  const batchim = (w) => { const c = w.charCodeAt(w.length - 1); return c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 > 0; };
   // 완료 처리는 업무 담당자와 프로젝트 책임자(구성원 목록의 첫 사람)만 할 수 있다.
   const projectOwner = (state, task) => { const p = state.projects.find((x) => x.id === task.project_id); return p ? (p.owner_id || p.members[0]) : null; };
   const mayComplete = (state, task, uid) => uid === task.assignee_id || uid === projectOwner(state, task);
@@ -457,6 +461,12 @@
     /^다시 구현한 내용의 검증을 요청한다$/, /^구현 완료를 보고하고 제3자 기능 검증을 (다시 )?요청한다$/, /^바뀐 (완료 조건|상위 요구사항)을 반영해 구현 완료를 보고하고 제3자 기능 검증을 요청한다$/, /^현행 기준으로 제3자 (기능 검증을|검수를) 요청한다$/, /^제3자 (기능 검증을|검수를) 다시 요청한다$/];
   // 현행 기준이 무엇이 바뀌어 생겼는지: 상위 요구사항(requirement) 또는 완료 조건(criteria). 첫 기준이면 null.
   const criteriaCause = (task) => { if (task.criteria_version < 2) return null; const c = task.criteria_log.find((x) => x.version === task.criteria_version); return (c && c.cause) || 'criteria'; };
+  // 현행 기준을 만든 상위 요구사항 변경: 무엇이 어떻게 바뀌었고 왜였는지. 요구사항의 이력에서 찾는다.
+  function reqChangeOf(state, task) {
+    const c = task.criteria_log.find((x) => x.version === task.criteria_version);
+    const h = (findReq(state, task.requirement_id).req.history || []).find((x) => x.reverify && x.at === c.at && x.by === c.by);
+    return h ? { by: pubUser(state, h.by), at: h.at, reason: h.reason, changes: h.changes.filter((x) => x.field !== 'milestone_id').map((x) => ({ label: x.label, from: x.from, to: x.to })) } : null;
+  }
   // 다른 사람에게 검증·검수를 요청해 두고 회신을 기다리는 중인가. 결정 대기는 해당하지 않는다.
   const awaiting = (task) => task.status !== 'done' && !!task.assignee_id && !!task.next_owner_id && task.next_owner_id !== task.assignee_id && !(task.decision && !task.decision.chosen);
   // 기준이 바뀌면 효력을 잃는 것이 있는가: 현행 기준의 구현 보고·검증 결과, 회신 전인 검증 요청. 없으면 재검증할 것도 없다.
@@ -481,6 +491,8 @@
       : `${f.label} 통과를 확인하고 업무를 완료 처리한다`;
   }
   const RECALLED = (task) => (task.track === 'check' ? '검수 요청이 풀림' : '검증 요청이 풀림');
+  // 단계 이름과 결과를 이어 적을 때 같은 낱말을 되풀이하지 않는다(제3자 검수 + 검수 통과 → 제3자 검수 통과).
+  const stageSay = (label, text) => (label.endsWith('검수') && text.startsWith('검수 ') ? label + text.slice(2) : `${label} ${text}`);
   const stage_label = (defs, key) => (defs.find((d) => d.key === key) || {}).label || '검증';
   const stageDefs = (task) => (task.track === 'check' ? [Object.assign({}, STAGES[1], { label: '제3자 검수', pass: '검수 통과', fail: '반려', none: '미실시' })] : STAGES);
   const kindLabel = (task, kind) => { const d = stageDefs(task).find((x) => x.key === kind); return d ? (kind === 'impl' ? KINDS.impl : d.label) : KINDS[kind]; };
@@ -492,6 +504,78 @@
   function passWork(task, to) {
     if (task.assignee_id && task.assignee_id !== to && !(task.workers || []).includes(task.assignee_id)) task.workers = (task.workers || []).concat([task.assignee_id]);
     task.assignee_id = to;
+  }
+  // 이 사람이 이 종류의 기록을 남길 수 없는 까닭. 남길 수 있으면 null. 저장할 때의 거절과 화면의 종류 목록이 같은 판단을 쓴다.
+  function kindRefusal(state, task, uid, kind) {
+    if (kind === 'impl' && task.assignee_id !== uid) return `‘${KINDS.impl}’는 업무 담당자 ${nameOf(state, task.assignee_id)} 님만 남길 수 있습니다.`;
+    if (kind === 'func' && didWork(state, task, uid)) return `이 업무를 맡아 한 사람은 ‘${kindLabel(task, 'func')}’ 결과를 남길 수 없습니다.`;
+    if (kind === 'field' && state.users[uid].kind === 'ai') return '실사용자 검증은 실제 사용자가 확인한 결과만 남길 수 있습니다.';
+    if (kind === 'deploy' && state.users[uid].kind === 'ai') return '운영 배포 결과는 사람이 남겨야 합니다.';
+    return null;
+  }
+
+  /* ── 본 뒤에 바뀐 것 ── */
+  // 업무의 저장 한 번은 수정 번호(rev) 하나와 기록 한 건을 남긴다. 그래서 '그 번호 뒤의 변경'은 마지막 기록 몇 건으로 센다.
+  const recordsSince = (state, task, rev) => { const n = Math.max(0, task.rev - Math.max(0, rev)); return n ? state.records.filter((r) => r.task_id === task.id).slice(-n) : []; };
+  const WATCHED = ['status', 'next_owner_id', 'assignee_id', 'title', 'blocked_reason', 'next_action', 'current_state', 'done_criteria'];
+  // 저장으로 업무의 무엇이 달라졌는지를 그 기록에 붙여 둔다. 긴 글(진행 상황, 완료 조건)은 달라졌다는 사실만 적는다.
+  function noteChanges(state, task, before) {
+    const rec = state.records.filter((r) => r.task_id === task.id).pop();
+    if (!rec || task.rev === before.rev) return;
+    rec.changes = WATCHED.filter((k) => JSON.stringify(before[k]) !== JSON.stringify(task[k])).map((k) => (['current_state', 'done_criteria'].includes(k) ? { field: k } : { field: k, from: before[k] || null, to: task[k] || null }));
+  }
+  // 이름이 같은 사람이 있을 때만 소속을 붙인다.
+  const shortName = (state, id) => { const u = state.users[id]; return !u ? '없음' : Object.values(state.users).some((x) => x.id !== u.id && x.name === u.name) ? `${u.name}(${u.team})` : u.name; };
+  function changeLine(state, task, rec) {
+    const ch = rec.changes || [], f = (k) => ch.find((c) => c.field === k), done = !!f('status') && f('status').to === 'done';
+    const clip = (x) => (x.length > 40 ? x.slice(0, 39) + '…' : x);
+    const person = (k) => f(k) && !(k === 'next_owner_id' && done) ? { from: shortName(state, f(k).from), to: shortName(state, f(k).to) } : null;
+    const own = person('next_owner_id'), asg = person('assignee_id'), one = own && asg && own.from === asg.from && own.to === asg.to;
+    const moves = [f('status') ? { label: '상태', from: STATUS[f('status').from], to: STATUS[f('status').to] } : null,
+      own ? Object.assign({ label: one ? '다음 조치 담당자와 업무 담당자' : '다음 조치 담당자' }, own) : null, asg && !one ? Object.assign({ label: '업무 담당자' }, asg) : null].filter(Boolean);
+    const by = `${nameOf(state, rec.author_id)} 님이 `;
+    if (rec.kind === 'edit') {
+      const cause = rec.cause === 'requirement';
+      const to = moves.map((m) => `${m.label}${eulCore(m.label)} ${m.from} → ${m.to}${ro(m.to)}`)
+        .concat(done || cause ? [] : ['title', 'blocked_reason', 'next_action'].filter((k) => f(k) && f(k).to).map((k) => { const l = k === 'blocked_reason' && task.status === 'hold' ? '보류 사유' : EDITABLE[k], v = clip(f(k).to); return `${l}${eulCore(l)} ‘${v}’${ro(v)}`; }));
+      const rest = done ? [] : ['current_state', 'done_criteria'].filter((k) => f(k)).map((k) => EDITABLE[k]);
+      return by + (cause ? ['상위 요구사항을 변경'] : []).concat(to.length ? [to.join(', ') + ' 변경'] : [], rest.length && !cause ? [rest.join('·') + eulCore(rest[rest.length - 1]) + ' 변경'] : []).join(', ') + (to.length || rest.length || cause ? '' : '업무 내용을 변경');
+    }
+    const d = stageDefs(task).find((x) => x.key === rec.kind);
+    const what = rec.kind === 'impl' ? '구현 완료를 보고' : d ? `${d.label} 결과를 ‘${d[rec.outcome]}’${ro(d[rec.outcome])} 기록` : rec.kind === 'review_req' ? (task.track === 'check' ? '검수를 요청' : '검증을 요청') : rec.kind === 'handoff' ? '업무를 인계'
+      : rec.kind === 'decision' ? `‘${clip(rec.body.replace(/^결정: /, ''))}’${ro(rec.body)} 결정` : rec.asks ? '결정을 요청' : '메모를 추가';
+    return by + what + (moves.length ? ` (${moves.map((m) => `${m.label} ${m.from} → ${m.to}`).join(', ')})` : '');
+  }
+  // 보던 화면(rev) 뒤에 누가 무엇을 바꿨는지. 최근 3건까지 한 줄씩, 그 앞의 것은 건수로 알린다. 업무를 볼 수 있는 사람에게만 답하므로 그 업무의 기록만 담는다.
+  function changesSince(state, task, rev) {
+    const rs = recordsSince(state, task, rev);
+    return { count: rs.length, lines: rs.slice(-3).map((r) => changeLine(state, task, r)).concat(rs.length > 3 ? [`외 ${rs.length - 3}건`] : []) };
+  }
+  // 구현을 다시 보고하면 되돌아가는 것(효력을 잃는 검증 결과, 풀리는 완료) 가운데 보고하는 사람이 아직 보지 못한 것이 있는가.
+  function unseenUndo(state, task, rev) {
+    const known = Number.isInteger(rev), recent = known ? recordsSince(state, task, rev) : state.records.filter((r) => r.task_id === task.id);
+    const held = stagesOf(state, task).filter((x) => x.key !== 'impl' && ['pass', 'fail'].includes(x.state));
+    const fresh = held.filter((x) => recent.some((r) => r.id === x.current.record_id)).map((x) => stageSay(x.label, x.text));
+    const done = task.status === 'done', doneNew = done && (!known || recent.some((r) => (r.changes || []).some((c) => c.field === 'status' && c.to === 'done')));
+    const news = fresh.concat(doneNew ? ['완료 처리'] : []);
+    if (!news.length) return null;
+    const list = (a) => a.map((x, i) => (i < a.length - 1 ? x + (i === a.length - 2 ? (batchim(x) ? '과 ' : '와 ') : ', ') : x)).join(''), last = news[news.length - 1];
+    const lose = list(held.map((x) => stageSay(x.label, x.text)));
+    const effect = `지금 저장하면 ${[lose ? `${lose}${batchim(lose) ? '은' : '는'} 효력을 잃` : '', done ? '업무가 진행 중으로 돌아갑' : ''].filter(Boolean).join('고 ')}${done ? '니다' : '습니다'}.`;
+    return { effect, message: `${known ? '그 사이' : '이 업무에'} ${list(news)}${batchim(last) ? '이' : '가'} ${known ? '있었습니다' : '있습니다'}. ${effect}` };
+  }
+  // 저장하기 전에 결과를 미리 본다: 이 업무만 옮겨 담은 사본에 실제 저장 규칙을 그대로 돌린다. 화면은 규칙을 따로 갖지 않고 이 답을 보인다.
+  function afterSave(state, task, uid) {
+    const out = {};
+    stageDefs(task).forEach((d) => (d.key === 'impl' ? ['pass'] : ['pass', 'fail']).forEach((outcome) => {
+      if (kindRefusal(state, task, uid, d.key)) return;
+      const t = JSON.parse(JSON.stringify(task));
+      const box = { users: state.users, projects: state.projects, materials: [], agents: [], changes: [], tasks: { [t.id]: t }, records: state.records.filter((r) => r.task_id === t.id), seq: state.seq, dry: true };
+      const res = writeTask(box, uid, t, 'POST', ['tasks', t.id, 'records'], { kind: d.key, outcome, body: '-', evidence: '-', criteria_version: t.criteria_version, seen_impl: latestImplId(box, t), rev: t.rev }, t.updated_at);
+      if (!res || res.status !== 200) return;
+      out[d.key === 'impl' ? 'impl' : `${d.key}:${outcome}`] = { status: t.status !== task.status ? t.status : null, next_owner: t.next_owner_id !== task.next_owner_id ? pubUser(state, t.next_owner_id) : null, next_action: t.next_action !== task.next_action ? t.next_action : null };
+    }));
+    return out;
   }
   const latestImplId = (state, task) => {
     const p = lastImplPos(state, task);
@@ -548,7 +632,7 @@
       id: t.id, title: t.title, status: t.status,
       project: { id: fr.project.id, name: fr.project.name },
       milestone: fr.milestone ? { id: fr.milestone.id, title: fr.milestone.title } : null,
-      requirement: { id: fr.req.id, title: fr.req.title, cancelled: !!fr.req.cancelled },
+      requirement: { id: fr.req.id, title: fr.req.title, cancelled: !!fr.req.cancelled, later: !fr.milestone },
       assignee: pubUser(state, t.assignee_id), next_owner: pubUser(state, t.next_owner_id),
       next_action: t.next_action, blocked_reason: t.blocked_reason, current_state: t.current_state,
       handoff_from: pubUser(state, t.handoff_from), handed_at: t.handed_at, handoff_kind: t.handoff_kind || 'work', review_stage: t.handoff_kind === 'review' ? (t.review_stage || 'func') : null, updated_at: t.updated_at,
@@ -577,7 +661,10 @@
       latest_impl: latestImplId(state, t),
       next_if_criteria_change: na && na !== t.next_action ? na : null, next_owner_if_criteria_change: back ? pubUser(state, t.assignee_id) : null,
       next_locked: t.status === 'done' ? NEXT_LOCKED : null, state_if_done: t.status === 'done' ? null : STATE_DONE,
-      criteria_cause: criteriaCause(t), has_basis: hasBasis(state, t),
+      criteria_cause: criteriaCause(t), has_basis: hasBasis(state, t), requirement_change: criteriaCause(t) === 'requirement' ? reqChangeOf(state, t) : null,
+      later_notice: open && deferred(state, t.requirement_id) ? LATER_NOTICE : null,
+      record_refusals: Object.fromEntries(stageDefs(t).map((d) => [d.key, kindRefusal(state, t, uid, d.key)])),
+      after_save: open && !state.dry ? afterSave(state, t, uid) : {},
       criteria_log: t.criteria_log.map((c) => ({ version: c.version, items: c.items.slice(), at: c.at, by: pubUser(state, c.by), cause: c.cause || null })),
       rationale: t.rationale.map((r) => {
         // 근거가 가리키는 자료를 볼 수 없으면 연결만 뺀다.
@@ -663,12 +750,12 @@
     // 무게: 나에게 온 것 > 실패·재검증 필요·막힘 > 결정 > 완료 > 통과 > 그 밖. 같은 무게면 최근 것. 저장하지 않고 변경 목록에서 계산한다.
     const toMe = `${nameOf(state, uid)} 님에게`;
     const weigh = (seg) => (seg.includes(toMe) ? 6 : /실패|반려|재검증 필요|재검수 필요|완료가 풀림|막힘|확인 안 됨/.test(seg) ? 5 : /^결정: /.test(seg) ? 4 : /^상태: 완료$/.test(seg) ? 3 : /: (통과|구현 완료|배포됨|검수 통과)$/.test(seg) ? 2 : 1);
-    const brief = (seg) => seg.replace(/^구현: 구현 완료/, '구현 완료').split(toMe).join('나에게').replace(/^막힘: (?=.*결정 요청$)/, '').replace(/^상태: /, '').replace(/^([^:]+): (?!.*: )/, (m0, a) => (a === '결정' ? m0 : a + ' ')).replace(/\.$/, '');
+    const brief = (seg) => seg.replace(/^구현: 구현 완료/, '구현 완료').split(toMe).join('나에게').replace(/^막힘: (?=.*결정 요청$)/, '').replace(/^상태: /, '').replace(/^제3자 검수: 검수 /, '제3자 검수 ').replace(/^([^:]+): (?!.*: )/, (m0, a) => (a === '결정' ? m0 : a + ' ')).replace(/\.$/, '');
     const byReq = [];
     fresh.forEach((c) => {
       const t = c.task_id ? state.tasks[c.task_id] : null, fr = chFr(c);
       let g = byReq.find((x) => x.requirement.id === fr.req.id);
-      if (!g) { g = { project: { id: fr.project.id, name: fr.project.name }, requirement: { id: fr.req.id, title: fr.req.title, status: reqStatus(state, fr.req), cancelled: !!fr.req.cancelled }, count: 0, at: c.at, headline: '', tasks: [], raw: [], changes: [] }; byReq.push(g); }
+      if (!g) { g = { project: { id: fr.project.id, name: fr.project.name }, requirement: { id: fr.req.id, title: fr.req.title, status: reqStatus(state, fr.req), cancelled: !!fr.req.cancelled, later: !fr.milestone }, count: 0, at: c.at, headline: '', tasks: [], raw: [], changes: [] }; byReq.push(g); }
       g.count += 1; g.changes.push(chView(c)); g.raw.push(c); if (t && !g.tasks.includes(t)) g.tasks.push(t);
     });
     // 갈래와 대표 줄은 지난 변경의 글귀가 아니라 업무의 지금 상태에서 정한다. 변경은 "무엇이 달라졌나"를 알리는 계기일 뿐이고,
@@ -702,7 +789,7 @@
           let top = 0; c.text.split(/\. /).forEach((seg) => { const w = weigh(seg); if (w > top) { top = w; g.headline = brief(seg); } });
           // 최근 변경이 문구 손질 같은 것이면, 그 업무가 지금 어디까지 왔는지를 대신 보인다.
           const reached = t.status === 'done' ? null : stagesOf(state, t).filter((x) => x.state === 'pass').pop();
-          if (top <= 1 && t.status === 'done') g.headline = '완료'; else if (top <= 1 && reached) g.headline = `${reached.label} ${reached.text}`;
+          if (top <= 1 && t.status === 'done') g.headline = '완료'; else if (top <= 1 && reached) g.headline = stageSay(reached.label, reached.text);
         }
       }
       delete g.tasks; delete g.raw;
@@ -783,7 +870,7 @@
     Object.values(state.tasks).filter((t) => canSee(state, t, uid)).forEach((t) => {
       const hits = [];
       const fr = findReq(state, t.requirement_id);
-      [['제목', t.title], ['상위 요구사항', fr.req.title], ['다음 조치', t.next_action], ['진행 상황', t.current_state], ['막힘 사유', t.blocked_reason], ['완료 조건', t.done_criteria.join(' / ')]]
+      [['제목', t.title], ['상위 요구사항', fr.req.title], ['다음 조치', t.next_action], ['진행 상황', t.current_state], [t.status === 'hold' ? '보류 사유' : '막힘 사유', t.blocked_reason], ['완료 조건', t.done_criteria.join(' / ')]]
         .forEach(([label, text]) => { const s = text && snip(text); if (s) hits.push({ where: label, text: s }); });
       state.records.filter((r) => r.task_id === t.id).forEach((r) => {
         const s = snip(r.body + ' ' + r.evidence);
@@ -838,11 +925,10 @@
     const text = para(body.body);
     const evidence = txt(body.evidence);
     let outcome = body.outcome;
-    const me = state.users[uid];
     const defs = stageDefs(task);
     if (kind !== 'note' && !defs.some((d) => d.key === kind)) return err(422, '기록 종류를 선택해 주세요.');
     // 구현 완료 보고는 그 업무를 맡은 사람만 남긴다.
-    if (kind === 'impl' && task.assignee_id !== uid) return err(422, `구현 완료 보고는 업무 담당자(${nameOf(state, task.assignee_id)})만 남길 수 있습니다. 이어서 맡으려면 먼저 업무를 인계받아 주세요.`);
+    if (kind === 'impl' && kindRefusal(state, task, uid, kind)) return err(422, `${kindRefusal(state, task, uid, kind)} 이어서 맡으려면 먼저 업무를 인계받아 주세요.`);
     // 근거가 빠진 것과 최신이 아닌 것이 겹치면 한 번에 함께 알린다.
     const also = ['func', 'field'].includes(kind) && !evidence ? '검증 결과에는 확인한 근거를 적어 주세요.' : undefined;
     const stale = (msg) => err(409, msg + (also ? ' ' + also : ''), { task: taskDetail(state, task, uid), also });
@@ -850,6 +936,9 @@
     if (kind !== 'note' && body.criteria_version !== task.criteria_version) {
       return stale(criteriaCause(task) === 'requirement' ? `상위 요구사항이 바뀌었습니다(현행 기준 ${task.criteria_version}차). 바뀐 요구사항을 확인한 뒤 다시 저장해 주세요.` : `완료 조건이 바뀌었습니다(현행 기준 ${task.criteria_version}차). 새 완료 조건을 확인한 뒤 다시 저장해 주세요.`);
     }
+    // 구현을 다시 보고하면 검증 결과가 효력을 잃고 완료가 풀린다. 보고하는 사람이 보지 못한 결과나 완료가 있으면 먼저 알리고, 본 뒤에 다시 저장하게 한다.
+    const undo = kind === 'impl' ? unseenUndo(state, task, body.rev) : null;
+    if (undo) return err(409, `${undo.message} 저장되지 않았습니다. 확인한 뒤 다시 저장해 주세요.`, { task: taskDetail(state, task, uid), undo: undo.effect });
     if (!text) return err(422, '내용을 입력해 주세요.');
     if (text.length > 2000 || evidence.length > 2000) return err(422, '내용과 근거는 각각 2,000자까지 입력할 수 있습니다.');
     if (kind === 'note') outcome = null;
@@ -886,10 +975,8 @@
     // 검증·배포 결과는 기록하는 사람이 본 구현 보고에 대해서만 남긴다. 그 사이 구현이 다시 보고됐으면 받지 않는다.
     if (oldImpl) return stale('구현이 다시 보고되었습니다. 최신 구현을 확인한 뒤 다시 저장해 주세요.');
     if (kind === 'func') {
-      if (didWork(state, task, uid)) return err(422, `이 업무를 맡아 한 사람은 ‘${defs.find((d) => d.key === 'func').label}’ 결과를 남길 수 없습니다. 맡지 않은 다른 사람이 남겨야 합니다.`);
-    }
-    if (kind === 'field' && me.kind === 'ai') return err(422, '실사용자 검증은 실제 사용자가 확인한 결과만 남길 수 있습니다.');
-    if (kind === 'deploy' && me.kind === 'ai') return err(422, '운영 배포 결과는 사람이 남겨야 합니다.');
+      if (kindRefusal(state, task, uid, kind)) return err(422, `${kindRefusal(state, task, uid, kind)} 맡지 않은 다른 사람이 남겨야 합니다.`);
+    } else if (kindRefusal(state, task, uid, kind)) return err(422, kindRefusal(state, task, uid, kind));
     // 결과를 남기면서 다음 사람에게 넘길 수 있다.
     let ho = null;
     if (body.handoff != null) {
@@ -1000,7 +1087,7 @@
     }
     const criteriaChanged = JSON.stringify(next.done_criteria) !== JSON.stringify(task.done_criteria);
     if (next.status === 'done' && task.status !== 'done') {
-      if (!mayComplete(state, task, uid)) return err(422, `완료 처리는 업무 담당자와 프로젝트 책임자(${nameOf(state, projectOwner(state, task))})만 할 수 있습니다.`);
+      if (!mayComplete(state, task, uid)) return err(422, `완료 처리는 업무 담당자와 프로젝트 책임자 ${nameOf(state, projectOwner(state, task))} 님만 할 수 있습니다.`);
       if (task.decision && !task.decision.chosen) return err(422, '결정 대기 중인 업무는 완료로 바꿀 수 없습니다. 결정이 먼저 내려져야 합니다.');
       if (next.next_owner_id !== task.next_owner_id) return err(422, '완료로 바꾸면서 다음 조치 담당자를 함께 바꿀 수 없습니다. 따로 저장해 주세요.');
     }
@@ -1170,7 +1257,7 @@
   // 요구사항 내용이 실제로 달라졌을 때 그 아래 업무 한 건에 하는 일. 업무의 완료 조건이 바뀔 때와 같다:
   // 기준 버전이 올라가 지금까지의 검증 결과는 종전 기준으로 남고, 완료된 업무는 완료가 풀려 담당자에게 돌아간다.
   function rebaseTask(state, uid, task, why, now) {
-    const pending = awaiting(task);
+    const pending = awaiting(task), before = Object.assign({}, task);
     task.criteria_version += 1;
     task.criteria_log = task.criteria_log.concat([{ version: task.criteria_version, items: task.done_criteria.slice(), at: now, by: uid, cause: 'requirement' }]);
     const reopened = task.status === 'done';
@@ -1189,7 +1276,8 @@
     task.rev += 1; task.updated_at = now;
     state.records.push({ id: nextId(state, 'c'), task_id: task.id, author_id: uid, kind: 'edit', outcome: null,
       body: `상위 요구사항이 바뀌었습니다.\n${why}\n요구사항의 내용이 바뀌어 지금까지의 검증 결과는 종전 기준으로 남습니다.${reopened ? '\n완료 처리가 풀렸습니다.' : ''}${pending ? `\n${task.track === 'check' ? '검수' : '검증'} 요청이 풀려 다음 조치 담당자가 업무 담당자 ${nameOf(state, task.assignee_id)} 님으로 변경되었습니다.` : ''}`,
-      evidence: '', proof: null, criteria_version: task.criteria_version, at: now });
+      evidence: '', proof: null, criteria_version: task.criteria_version, at: now, cause: 'requirement' });
+    noteChanges(state, task, before);
     logChange(state, task, ['상위 요구사항 변경으로 재검증 필요', reopened ? '완료가 풀림' : '', pending ? RECALLED(task) : ''].filter(Boolean).join('. '), uid, now);
     return reopened;
   }
@@ -1323,7 +1411,7 @@
     task.decision = { question, why: why || '사람의 판단이 필요합니다', owner_id: owner, requested_by: uid, requested_at: now, recommended: rec, unblocks: true, options, chosen: null, chosen_at: null };
     task.status = 'blocked'; task.blocked_reason = reason; task.next_owner_id = owner; task.next_action = '결정한다: ' + question;
     task.handoff_from = uid; task.handed_at = now; task.handoff_kind = 'decision'; task.rev += 1; task.updated_at = now;
-    state.records.push({ id: nextId(state, 'c'), task_id: task.id, author_id: uid, kind: 'note', outcome: null, body: `결정 요청: ${question}`, evidence: reason, proof: null, criteria_version: task.criteria_version, at: now });
+    state.records.push({ id: nextId(state, 'c'), task_id: task.id, author_id: uid, kind: 'note', outcome: null, body: `결정 요청: ${question}`, evidence: reason, proof: null, criteria_version: task.criteria_version, at: now, asks: true });
     logChange(state, task, `막힘: ${nameOf(state, owner)} 님에게 결정 요청`, uid, now);
     return ok({ saved: { summary: '결정을 요청했습니다.' }, task: taskDetail(state, task, uid) });
   }
@@ -1360,6 +1448,65 @@
     if (prev.task_id) { const t = has(state.tasks, prev.task_id) ? state.tasks[prev.task_id] : null; return !t || t.rev !== prev.rev_after; }
     if (prev.requirement_id) { const fr = findReq(state, prev.requirement_id); return !fr || reqRev(fr.req) !== prev.rev_after; }
     return false;
+  }
+  // 업무에 쓰는 요청(수정·기록·결정·결정 요청) 하나. 저장 전 미리 보기도 같은 길을 지난다.
+  function writeTask(state, uid, task, m, p, body, now) {
+    const before = Object.assign({}, task);
+    const counted = stagesOf(state, task).filter((x) => ['pass', 'fail'].includes(x.state)).map((x) => x.key);
+    let res = null;
+    // 취소된 요구사항의 업무는 읽을 수만 있다. 기록·수정·결정은 요구사항을 복원한 뒤에 한다.
+    const write = (m === 'PATCH' && p.length === 2) || (m === 'POST' && p.length === 3 && ['records', 'decision', 'decision-request'].includes(p[2]));
+    if (write && reqCancelled(state, task.requirement_id)) return err(422, REQ_CANCELLED, { task: taskDetail(state, task, uid) });
+    if (m === 'PATCH' && p.length === 2) res = editTask(state, uid, task, body, now);
+    else if (m === 'POST' && p.length === 3 && p[2] === 'records') res = addRecord(state, uid, task, body, now);
+    else if (m === 'POST' && p.length === 3 && p[2] === 'decision') res = decide(state, uid, task, body, now);
+    else if (m === 'POST' && p.length === 3 && p[2] === 'decision-request') res = requestDecision(state, uid, task, body, now);
+    if (res) {
+      if (res.status === 200 && res.body.saved) {
+        const stNow = stagesOf(state, task);
+        const lost = stNow.filter((x) => x.state === 'redo' && counted.includes(x.key)).map((x) => x.label);
+        // 방금 남긴 결과가 남기자마자 효력이 없는 경우(결과를 남기면서 그 업무를 자신이 맡음)도 같은 방식으로 알린다.
+        const mine = res.body.saved.record_id ? taskDetail(state, task, uid).records.find((r) => r.id === res.body.saved.record_id) : null;
+        if (mine && mine.void && mine.is_stage) { const lab = (stNow.find((x) => x.key === mine.kind) || {}).label; if (lab && !lost.includes(lab)) lost.push(lab); }
+        let touched = false;
+        if (lost.length) {
+          res.body.saved.voided = lost;
+          res.body.saved.summary = (res.body.saved.summary || '') + ` ${lost.join(', ')} 결과는 효력을 잃었으며, 재검증이 필요합니다.`;
+          if (res.body.saved.changes) res.body.saved.changes.push({ field: 'voided', label: lost.join(', '), from: '', to: '효력 없음 · 재검증 필요' });
+          logChange(state, task, `${lost.join(', ')} 재검증 필요`, uid, now);
+          touched = true;
+        }
+        // 시스템이 써 둔 다음 조치는 저장할 때마다 지금 상태에서 다시 정한다. 사람이 직접 쓴 다음 조치와, 다른 사람에게 요청이 가 있는 동안의 문구는 건드리지 않는다.
+        {
+          const na = sysNext(task, stNow);
+          const f = stNow.find((x) => x.key === 'func'), bad = stNow.find((x) => x.state === 'fail' && x.key !== 'func'), noImpl = implMissing(stNow, task);
+          if (na && na !== task.next_action) {
+            if (res.body.saved.changes) res.body.saved.changes.push({ field: 'next_action', label: '다음 조치', from: task.next_action, to: na });
+            res.body.saved.summary = (res.body.saved.summary || '') + ` 다음 조치는 ‘${na}’로 변경되었습니다.`;
+            task.next_action = na;
+            const canDone = f.state === 'pass' && !bad && !noImpl;
+            if (canDone) { task.handoff_kind = 'result'; task.handoff_from = uid; task.handed_at = now; }
+            else if (task.handoff_kind === 'result' && !(f.state === 'pass' && !bad)) { task.handoff_kind = f.state === 'redo' ? 'void' : f.state === 'none' ? 'criteria' : 'fail'; task.handoff_from = uid; task.handed_at = now; }
+            touched = true;
+          }
+        }
+        // 메모만 남긴 저장은 넘어가는 것이 없다는 사실도 적는다.
+        if (res.body.saved.kept) {
+          if (touched) res.body.saved.kept = false;
+          else res.body.saved.summary += ` 다음 조치와 다음 조치 담당자 ${nameOf(state, task.next_owner_id)} 님은 그대로입니다.`;
+        }
+        // 후순위 요구사항의 업무를 넘기거나 요청했으면, 받는 사람의 목록에 아직 나오지 않는다는 것까지 적는다.
+        if (deferred(state, task.requirement_id) && task.status !== 'done' && task.next_owner_id && (task.next_owner_id !== before.next_owner_id || (body && body.handoff))) {
+          res.body.saved.summary = (res.body.saved.summary || '') + ' ' + LATER_NOTICE;
+          if (res.body.saved.changes) res.body.saved.changes.push({ field: 'later', label: '처리할 업무', from: '', to: '표시되지 않음 · 후순위 요구사항' });
+        }
+        if (touched) res.body.task = taskDetail(state, task, uid);
+      }
+      if (res.status === 200) noteChanges(state, task, before);
+      else if (body && Number.isInteger(body.rev) && body.rev < task.rev) res.body.changes_since = changesSince(state, task, body.rev); // 보던 화면 뒤에 누가 무엇을 바꿨는지 함께 알린다
+      return res;
+    }
+    return null;
   }
   function route(state, req, uid, now) {
     const p = req.path.replace(/^\/+|\/+$/g, '').split('/');
@@ -1417,53 +1564,8 @@
       // 볼 수 없는 업무는 없는 업무와 똑같이 응답한다.
       if (!canSee(state, task, uid)) return err(404, '업무를 찾을 수 없습니다.');
       if (m === 'GET' && p.length === 2) return ok({ task: taskDetail(state, task, uid) });
-      const counted = stagesOf(state, task).filter((x) => ['pass', 'fail'].includes(x.state)).map((x) => x.key);
-      let res = null;
-      // 취소된 요구사항의 업무는 읽을 수만 있다. 기록·수정·결정은 요구사항을 복원한 뒤에 한다.
-      const write = (m === 'PATCH' && p.length === 2) || (m === 'POST' && p.length === 3 && ['records', 'decision', 'decision-request'].includes(p[2]));
-      if (write && reqCancelled(state, task.requirement_id)) return err(422, REQ_CANCELLED, { task: taskDetail(state, task, uid) });
-      if (m === 'PATCH' && p.length === 2) res = editTask(state, uid, task, req.body, now);
-      else if (m === 'POST' && p.length === 3 && p[2] === 'records') res = addRecord(state, uid, task, req.body, now);
-      else if (m === 'POST' && p.length === 3 && p[2] === 'decision') res = decide(state, uid, task, req.body, now);
-      else if (m === 'POST' && p.length === 3 && p[2] === 'decision-request') res = requestDecision(state, uid, task, req.body, now);
-      if (res) {
-        if (res.status === 200 && res.body.saved) {
-          const stNow = stagesOf(state, task);
-          const lost = stNow.filter((x) => x.state === 'redo' && counted.includes(x.key)).map((x) => x.label);
-          // 방금 남긴 결과가 남기자마자 효력이 없는 경우(결과를 남기면서 그 업무를 자신이 맡음)도 같은 방식으로 알린다.
-          const mine = res.body.saved.record_id ? taskDetail(state, task, uid).records.find((r) => r.id === res.body.saved.record_id) : null;
-          if (mine && mine.void && mine.is_stage) { const lab = (stNow.find((x) => x.key === mine.kind) || {}).label; if (lab && !lost.includes(lab)) lost.push(lab); }
-          let touched = false;
-          if (lost.length) {
-            res.body.saved.voided = lost;
-            res.body.saved.summary = (res.body.saved.summary || '') + ` ${lost.join(', ')} 결과는 효력을 잃었으며, 재검증이 필요합니다.`;
-            if (res.body.saved.changes) res.body.saved.changes.push({ field: 'voided', label: lost.join(', '), from: '', to: '효력 없음 · 재검증 필요' });
-            logChange(state, task, `${lost.join(', ')} 재검증 필요`, uid, now);
-            touched = true;
-          }
-          // 시스템이 써 둔 다음 조치는 저장할 때마다 지금 상태에서 다시 정한다. 사람이 직접 쓴 다음 조치와, 다른 사람에게 요청이 가 있는 동안의 문구는 건드리지 않는다.
-          {
-            const na = sysNext(task, stNow);
-            const f = stNow.find((x) => x.key === 'func'), bad = stNow.find((x) => x.state === 'fail' && x.key !== 'func'), noImpl = implMissing(stNow, task);
-            if (na && na !== task.next_action) {
-              if (res.body.saved.changes) res.body.saved.changes.push({ field: 'next_action', label: '다음 조치', from: task.next_action, to: na });
-              res.body.saved.summary = (res.body.saved.summary || '') + ` 다음 조치는 ‘${na}’로 변경되었습니다.`;
-              task.next_action = na;
-              const canDone = f.state === 'pass' && !bad && !noImpl;
-              if (canDone) { task.handoff_kind = 'result'; task.handoff_from = uid; task.handed_at = now; }
-              else if (task.handoff_kind === 'result' && !(f.state === 'pass' && !bad)) { task.handoff_kind = f.state === 'redo' ? 'void' : f.state === 'none' ? 'criteria' : 'fail'; task.handoff_from = uid; task.handed_at = now; }
-              touched = true;
-            }
-          }
-          // 메모만 남긴 저장은 넘어가는 것이 없다는 사실도 적는다.
-          if (res.body.saved.kept) {
-            if (touched) res.body.saved.kept = false;
-            else res.body.saved.summary += ` 다음 조치와 다음 조치 담당자 ${nameOf(state, task.next_owner_id)} 님은 그대로입니다.`;
-          }
-          if (touched) res.body.task = taskDetail(state, task, uid);
-        }
-        return res;
-      }
+      const res = writeTask(state, uid, task, m, p, req.body, now);
+      if (res) return res;
     }
     return err(404, '요청한 항목을 찾을 수 없습니다.');
   }

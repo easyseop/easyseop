@@ -32,7 +32,7 @@ const HELP = `thread — Thread에 읽고 쓰는 명령 도구
   thread state <업무> "진행 상황" [--next "다음 조치"] [--status doing|blocked|hold --reason "사유"]
                                        완료된 업무를 다시 열 때는 --status doing --next "다음 조치"를 함께 적는다.
   thread impl <업무> "내용" [--evidence "근거"] [--test "시험 명령"]
-                                       업무 담당자만 남길 수 있다.
+                                       업무 담당자만 남길 수 있다. 마지막 show 뒤에 나온 통과나 완료를 되돌리게 되면 먼저 알리고 멈춘다.
   thread verify <업무> pass|fail "내용" --evidence "근거" [--test "시험 명령"]
                                        --evidence는 꼭 적는다(무엇을 어떻게 확인했는지).
   thread request-review <업무> --to <사용자> ["메모"] [--do "요청 내용"]
@@ -97,7 +97,7 @@ const PENDING_FILE = path.join(os.tmpdir(), `thread-cli-pending-${USER || 'x'}.j
 // show로 본 시점의 완료 조건 차수와 구현 보고를 기억한다. verify는 "내가 본 것"에 대한 결과만 남긴다.
 const SEEN_FILE = path.join(os.tmpdir(), `thread-cli-seen-${USER || 'x'}.json`);
 const readSeen = () => { try { return JSON.parse(fs.readFileSync(SEEN_FILE, 'utf8')); } catch { return {}; } };
-const markSeen = (t) => { const m = readSeen(); m[URL_BASE + '|' + t.id] = { criteria_version: t.criteria_version, latest_impl: t.latest_impl || null }; try { fs.writeFileSync(SEEN_FILE, JSON.stringify(m)); } catch { /* 기억하지 못하면 verify가 다시 show를 요구한다 */ } };
+const markSeen = (t) => { const m = readSeen(); m[URL_BASE + '|' + t.id] = { criteria_version: t.criteria_version, latest_impl: t.latest_impl || null, rev: t.rev }; try { fs.writeFileSync(SEEN_FILE, JSON.stringify(m)); } catch { /* 기억하지 못하면 verify가 다시 show를 요구한다 */ } };
 const readPending = () => { try { return JSON.parse(fs.readFileSync(PENDING_FILE, 'utf8')); } catch { return {}; } };
 const writePending = (p) => { try { fs.writeFileSync(PENDING_FILE, JSON.stringify(p)); } catch { /* 기억하지 못해도 동작한다 */ } };
 async function write(method, apiPath, body, task) {
@@ -233,7 +233,7 @@ async function resolveTask(ref) {
   const found = (await api('GET', 'search?q=' + encodeURIComponent(ref))).results.filter((t) => t.title.toLowerCase().includes(ref.toLowerCase()));
   if (found.length === 1) return (await api('GET', 'tasks/' + found[0].id)).task;
   if (!found.length) fail(`‘${ref}’에 해당하는 업무를 찾지 못했습니다.`);
-  fail('여러 업무가 해당합니다. 제목을 더 길게 적거나 id를 쓰세요.\n' + found.map((t) => `  ${t.requirement.cancelled ? '[취소된 요구사항] ' : ''}${t.title} (${t.id})`).join('\n'));
+  fail('여러 업무가 해당합니다. 제목을 더 길게 적거나 id를 쓰세요.\n' + found.map((t) => `  ${t.requirement.cancelled ? '[취소된 요구사항] ' : t.requirement.later ? '[후순위 요구사항] ' : ''}${t.title} (${t.id})`).join('\n'));
 }
 
 const sh = (cmd) => { try { return execSync(cmd, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; } };
@@ -300,7 +300,7 @@ function proofLine(x) {
 }
 function printTask(t) {
   if (t.cancelled) { // 취소된 요구사항의 업무: 지금 할 일로 읽히지 않게 다음 조치를 적지 않는다
-    console.log(`${t.title}\n  상위 요구사항이 취소되었습니다. 이어서 작업하지 마세요. 요구사항을 복원해야 업무를 계속할 수 있습니다.\n  ${who(t.cancelled.by)} 취소 · ${stamp(t.cancelled.at)} · 취소 사유: ${t.cancelled.reason}\n  업무 담당자 ${who(t.assignee)} · ${t.project.name} › ${t.requirement.title}\n  (id ${t.id})`);
+    console.log(`${t.title}\n  상위 요구사항이 취소되었습니다. 이어서 작업하지 마세요. 프로젝트의 사람 구성원이 요구사항을 복원하면 계속할 수 있습니다.\n  ${who(t.cancelled.by)} 취소 · ${stamp(t.cancelled.at)} · 취소 사유: ${t.cancelled.reason}\n  업무 담당자 ${who(t.assignee)} · ${t.project.name} › ${t.requirement.title}\n  (id ${t.id})`);
     return;
   }
   console.log(`${t.title}\n  상태 ${STATUS[t.status]} · 업무 담당자 ${who(t.assignee)} · ${t.project.name} › ${t.requirement.title}${t.milestone ? '' : ' (후순위 요구사항 · 현재 범위 외)'}`);
@@ -342,7 +342,7 @@ const CMD = {
     const h = await api('GET', 'home'), sc = h.since;
     console.log(`${sc.at ? '미확인 변경' : '최근 변경'}: 요구사항 ${sc.req_total}개(변경 ${sc.total}건)${sc.at ? ` — ${sc.at.slice(0, 16).replace('T', ' ')} UTC 이후` : ''}`);
     sc.requirements.forEach((g) => {
-      console.log(`\n${g.project.name} › ${g.requirement.title}${g.requirement.cancelled ? ' [취소된 요구사항]' : ''}\n  ${g.level === 'me' ? '[나에게 온 것] ' : g.level === 'issue' ? '[이상] ' : ''}${g.headline}${g.count > 1 ? ` 외 ${g.count - 1}건` : ''} (요구사항 id ${g.requirement.id})`);
+      console.log(`\n${g.project.name} › ${g.requirement.title}${g.requirement.cancelled ? ' [취소된 요구사항]' : g.requirement.later ? ' [후순위 요구사항]' : ''}\n  ${g.level === 'me' ? '[나에게 온 것] ' : g.level === 'issue' ? '[이상] ' : ''}${g.headline}${g.count > 1 ? ` 외 ${g.count - 1}건` : ''} (요구사항 id ${g.requirement.id})`);
       g.changes.forEach((c) => console.log(`    - ${c.text} — ${who(c.actor)} · ${c.at.slice(0, 16).replace('T', ' ')}\n      ${c.task_id ? `업무: ${c.task_title} (id ${c.task_id})` : '요구사항 자체의 변경'}`));
     });
     if (sc.total) console.log('\n읽기만 했습니다. 확인 처리는 화면의 ‘확인 처리’에서 사람이 합니다.');
@@ -389,7 +389,7 @@ const CMD = {
     if (t.track === 'check') fail('이 업무는 만드는 업무가 아니라서 구현 완료 보고를 남기지 않습니다. 결과는 note로 남기고 request-review로 검수를 요청하세요.');
     const proof = gitProof(opt, false, '구현 완료 보고');
     if (opt.test) { const r = runTest(opt.test); if (!r.ok) fail('시험이 모두 통과하지 않았습니다. 구현 완료 보고를 남기지 않았습니다.'); Object.assign(proof, r.proof); }
-    const out = await write('POST', `tasks/${t.id}/records`, { kind: 'impl', body: pos[1], evidence: typeof opt.evidence === 'string' ? opt.evidence : '', proof, criteria_version: t.criteria_version }, t);
+    const out = await write('POST', `tasks/${t.id}/records`, { kind: 'impl', body: pos[1], evidence: typeof opt.evidence === 'string' ? opt.evidence : '', proof, criteria_version: t.criteria_version, rev: (readSeen()[URL_BASE + '|' + t.id] || {}).rev }, t); // 마지막으로 확인(show)한 시점. 그 뒤의 통과나 완료를 되돌리게 되면 서버가 멈춘다
     if (out) console.log(`${out.saved.summary} ${t.title} (코드 변경 번호 ${proof.commit})`);
   },
   async verify({ pos, opt }) {
@@ -408,7 +408,7 @@ const CMD = {
       if (pos[1] === 'pass' && !r.ok) fail('시험이 모두 통과하지 않았는데 통과로 남길 수 없습니다. fail로 남겨 주세요.');
       Object.assign(proof, r.proof);
     }
-    const out = await write('POST', `tasks/${t.id}/records`, { kind: 'func', outcome: pos[1], body: pos[2], evidence, proof: Object.keys(proof).length ? proof : undefined, criteria_version: seen.criteria_version, seen_impl: seen.latest_impl }, t);
+    const out = await write('POST', `tasks/${t.id}/records`, { kind: 'func', outcome: pos[1], body: pos[2], evidence, proof: Object.keys(proof).length ? proof : undefined, criteria_version: seen.criteria_version, seen_impl: seen.latest_impl, rev: seen.rev }, t);
     if (out) console.log(`${out.saved.summary} ${t.title}`);
   },
   async 'request-review'({ pos, opt }) {
@@ -499,6 +499,8 @@ const CMD = {
   if (!USER) fail('THREAD_USER에 기록하는 주체의 사용자 id를 지정해 주세요. 예: THREAD_USER=ai_claude');
   try { await CMD[cmd](parse(rest)); } catch (e) {
     if (e.network) fail(`Thread 서버(${URL_BASE})에 연결하지 못했습니다.`, 2);
-    fail(e.message);
+    // 그 사이 누가 무엇을 바꿨는지 서버가 알려 주면 함께 적는다.
+    const since = (e.body && e.body.changes_since && e.body.changes_since.lines) || [];
+    fail(e.message + since.map((l) => '\n  ' + l).join('') + (e.body && e.body.undo ? '\nthread show로 현재 상태를 확인한 뒤 다시 실행해 주세요.' : ''));
   }
 })();

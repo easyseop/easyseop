@@ -13,6 +13,8 @@ const send = (s, u, method, path, body, key) => {
     const r = s.records.filter((x) => x.task_id === t.id && x.kind === 'impl' && x.criteria_version === t.criteria_version).pop();
     body = Object.assign({ seen_impl: r ? r.id : null }, body);
   }
+  // 구현 완료 보고는 '내가 본 업무의 수정 번호'를 함께 보낸다.
+  if (m && body && typeof body === 'object' && body.kind === 'impl' && !('rev' in body) && s.tasks[m[1]]) body = Object.assign({ rev: s.tasks[m[1]].rev }, body);
   return core.handle(s, { method, path, userId: u, body, idemKey: key });
 };
 
@@ -329,7 +331,7 @@ test('검증한 사람이 나중에 그 업무를 맡거나 구현을 보고하�
   // 업무 담당자가 아닌 사람은 구현 완료를 보고할 수 없다. 담당자가 다시 보고하면 앞선 통과는 효력을 잃는다.
   const no = send(s, 'u_dev', 'POST', 'tasks/t010/records', { kind: 'impl', body: '고침', criteria_version: 1 }, 'b');
   assert.equal(no.status, 422);
-  assert.match(no.body.error, /업무 담당자\(.+\)만/);
+  assert.match(no.body.error, /업무 담당자 .+ 님만/);
   assert.equal(send(s, s.tasks.t010.assignee_id, 'POST', 'tasks/t010/records', { kind: 'impl', body: '고침', criteria_version: 1 }, 'b2').status, 200);
   assert.equal(get(s, 'u_me', 'tasks/t010').body.task.stages[1].state, 'redo');
   assert.equal(send(s, 'u_me', 'PATCH', 'tasks/t010', { rev: s.tasks.t010.rev, fields: { status: 'done' } }, 'c').status, 422);
@@ -456,7 +458,7 @@ test('같은 시각에 들어온 검증과 구현 재보고도 저장된 차례�
   put('u_dev', { kind: 'impl', body: '1차', criteria_version: 1 }, 'a');
   const seen = s.records[s.records.length - 1].id;
   assert.equal(put('u_jisu1', { kind: 'func', outcome: 'pass', body: '확인', evidence: 'x', criteria_version: 1, seen_impl: seen }, 'b').status, 200);
-  put('u_dev', { kind: 'impl', body: '2차', criteria_version: 1 }, 'c');
+  put('u_dev', { kind: 'impl', body: '2차', criteria_version: 1, rev: s.tasks.t6.rev }, 'c');
   assert.equal(get(s, 'u_me', 'tasks/t6').body.task.stages[1].state, 'redo');
   assert.equal(send(s, 'u_me', 'PATCH', 'tasks/t6', { rev: s.tasks.t6.rev, fields: { status: 'done' } }, 'd').status, 422);
 });
@@ -1619,4 +1621,102 @@ test('완료 처리로 진행 상황이 바뀌는 것도 저장 전 안내와 �
   const r = send(s, 'u_dev', 'PATCH', 'tasks/t6', { rev: t.rev, fields: { status: 'done' } }, 'c');
   const c = r.body.saved.changes.find((x) => x.field === 'current_state');
   assert.deepEqual([c.from, c.to, r.body.task.current_state], [t.current_state, t.state_if_done, t.state_if_done]);
+});
+
+test('보지 못한 통과나 완료가 있으면 구현 재보고를 한 번 멈추고 무엇이 되돌아가는지 알린다', () => {
+  const s = mk(), rec = (u, b, k) => send(s, u, 'POST', 'tasks/t6/records', b, k);
+  const impl = (rev, k) => rec('u_dev', { kind: 'impl', body: '다시 구현', criteria_version: 1, rev }, k);
+  rec('u_dev', { kind: 'impl', body: '구현', criteria_version: 1 }, 'a');
+  const saw = s.tasks.t6.rev;
+  rec('u_jisu1', { kind: 'func', outcome: 'pass', body: '확인', evidence: 'x', criteria_version: 1 }, 'b');
+  const n = s.records.length, a = impl(saw, 'c');
+  assert.equal(a.status, 409); assert.equal(s.records.length, n);
+  assert.match(a.body.error, /그 사이 제3자 기능 검증 통과가 있었습니다\. 지금 저장하면 제3자 기능 검증 통과는 효력을 잃습니다\./);
+  send(s, 'u_me', 'PATCH', 'tasks/t6', { rev: s.tasks.t6.rev, fields: { status: 'done' } }, 'd');
+  const b = impl(saw, 'e');
+  assert.equal(b.status, 409); assert.equal(s.tasks.t6.status, 'done');
+  assert.match(b.body.error, /제3자 기능 검증 통과와 완료 처리가 있었습니다.*효력을 잃고 업무가 진행 중으로 돌아갑니다/);
+  assert.deepEqual(b.body.changes_since, { count: 2, lines: ['김지수(품질관리팀) 님이 제3자 기능 검증 결과를 ‘통과’로 기록', '한서윤(플랫폼기획팀) 님이 상태를 시작 전 → 완료로 변경'] });
+  // 저장 전 미리 보기와 실제 저장이 같다. 수정 번호를 밝히지 않은 요청도 되돌아갈 것이 있으면 멈춘다.
+  const pre = b.body.task.after_save.impl;
+  assert.equal(impl(undefined, 'f').status, 409);
+  const c = impl(b.body.task.rev, 'g');
+  assert.equal(c.status, 200);
+  assert.deepEqual([pre.status, pre.next_owner.id, pre.next_action], [c.body.task.status, c.body.task.next_owner.id, c.body.task.next_action]);
+  assert.equal(c.body.task.stages[1].state, 'redo');
+  // 되돌아갈 것이 없는 변경(메모, 담당자 아닌 항목)만 있었으면 멈추지 않는다.
+  const now = s.tasks.t6.rev; rec('u_me', { kind: 'note', body: '메모' }, 'h');
+  assert.equal(impl(now, 'i').status, 200);
+});
+
+test('거절된 저장은 보던 화면 뒤에 누가 무엇을 바꿨는지 알리고, 볼 수 없는 업무의 변경은 새지 않는다', () => {
+  const s = mk(), edit = (u, t, rev, fields, k) => send(s, u, 'PATCH', 'tasks/' + t, { rev, fields }, k);
+  edit('u_jisu1', 't6', 1, { next_owner_id: 'u_jisu1' }, 'a');
+  const r = edit('u_dev', 't6', 1, { title: '새 제목' }, 'b');
+  assert.equal(r.status, 409);
+  assert.deepEqual(r.body.changes_since, { count: 1, lines: ['김지수(품질관리팀) 님이 다음 조치 담당자와 업무 담당자를 박도현 → 김지수(품질관리팀)로 변경'] });
+  // 규칙에 걸린 거절에도 붙는다.
+  const i = send(s, 'u_dev', 'POST', 'tasks/t6/records', { kind: 'impl', body: 'x', criteria_version: 1, rev: 1 }, 'c');
+  assert.equal(i.status, 422); assert.equal(i.body.changes_since.count, 1);
+  // 여러 항목은 한 줄에, 세 건이 넘으면 최근 세 건과 나머지 건수로 줄인다.
+  edit('u_me', 't6', 2, { status: 'blocked', blocked_reason: '서버 점검', current_state: '긴 글' }, 'd');
+  ['e', 'f', 'g'].forEach((k) => send(s, 'u_me', 'POST', 'tasks/t6/records', { kind: 'note', body: k }, k));
+  const m = edit('u_dev', 't6', 2, { title: '새 제목' }, 'h').body.changes_since;
+  assert.equal(m.count, 4); assert.equal(m.lines.length, 4); assert.equal(m.lines[3], '외 1건'); assert.match(m.lines[0], /메모를 추가$/);
+  assert.equal(edit('u_dev', 't6', 5, { title: '새 제목' }, 'i').body.changes_since.count, 1);
+  // 최신 화면에서 난 거절에는 붙지 않는다.
+  assert.equal(edit('u_dev', 't6', s.tasks.t6.rev, { title: '' }, 'j').body.changes_since, undefined);
+  // 열람 제한 업무: 볼 수 없는 사람에게는 없는 업무로만 답하고, 다른 업무의 거절에도 섞이지 않는다.
+  send(s, 'u_dev', 'POST', 'tasks/t11/records', { kind: 'note', body: '제한된 메모' }, 'k');
+  const no = edit('u_jisu1', 't11', 1, { title: 'x' }, 'l');
+  assert.equal(no.status, 404); assert.deepEqual(Object.keys(no.body), ['error']);
+  assert.ok(!JSON.stringify(edit('u_jisu1', 't6', 1, { title: 'x' }, 'm').body).includes('제한된'));
+});
+
+test('결정과 요구사항 변경도 보던 화면 뒤의 변경으로 알린다', () => {
+  const s = mk();
+  send(s, 'ai_claude', 'PATCH', 'tasks/t5', { rev: 1, fields: { next_action: '기준을 정한다' } }, 'a');
+  const d = send(s, 'u_me', 'POST', 'tasks/t5/decision', { option: 'a', rev: 1 }, 'b');
+  assert.equal(d.status, 409); assert.deepEqual(d.body.changes_since.lines, ['Claude(AI · 구현) 님이 다음 조치를 ‘기준을 정한다’로 변경']);
+  const q = get(s, 'u_me', 'requirements/r3').body.requirement;
+  send(s, 'u_me', 'PATCH', 'requirements/r3', { rev: q.rev, fields: { title: '새 이름' }, reason: '범위 축소', reverify: true }, 'c');
+  const t = get(s, 'u_dev', 'tasks/t3').body.task;
+  assert.deepEqual(t.requirement_change.changes, [{ label: '제목', from: q.title, to: '새 이름' }]); assert.equal(t.requirement_change.reason, '범위 축소');
+  assert.equal(get(s, 'u_dev', 'tasks/t6').body.task.requirement_change, null);
+  assert.match(send(s, 'u_dev', 'PATCH', 'tasks/t3', { rev: 1, fields: { title: 'x' } }, 'd').body.changes_since.lines[0], /^한서윤\(플랫폼기획팀\) 님이 상위 요구사항을 변경/);
+});
+
+test('후순위 요구사항의 업무를 넘기면 저장은 되지만 받는 사람의 목록에 나오지 않는다고 알린다', () => {
+  const s = mk();
+  assert.equal(get(s, 'u_dev', 'tasks/t6').body.task.later_notice, null);
+  move(s, 'r5', 1, { later: true });
+  const t = get(s, 'u_dev', 'tasks/t6').body.task;
+  assert.equal(t.requirement.later, true); assert.match(t.later_notice, /후순위.*처리할 업무에 표시되지 않습니다/);
+  const inbox = (u) => get(s, u, 'home').body.handoffs.map((x) => x.id);
+  const a = send(s, 'u_dev', 'POST', 'tasks/t6/records', { kind: 'note', body: '요청', rev: t.rev, handoff: { next_owner_id: 'u_jisu1', next_action: '검증한다', purpose: 'review' } }, 'a');
+  assert.equal(a.status, 200); assert.ok(a.body.saved.summary.includes('검증을 요청했습니다') && a.body.saved.summary.includes(t.later_notice));
+  assert.ok(!inbox('u_jisu1').includes('t6'));
+  const b = send(s, 'u_dev', 'PATCH', 'tasks/t6', { rev: a.body.task.rev, fields: { next_owner_id: 'u_me' } }, 'b');
+  assert.ok(b.body.saved.changes.some((c) => c.field === 'later'));
+  // 넘기지 않는 저장에는 덧붙이지 않는다. 현재 범위로 돌아오면 받는 사람의 목록에 나온다.
+  assert.ok(!send(s, 'u_me', 'POST', 'tasks/t6/records', { kind: 'note', body: '메모' }, 'c').body.saved.summary.includes('후순위'));
+  move(s, 'r5', 2, { milestone_id: 'm2' });
+  assert.ok(inbox('u_me').includes('t6')); assert.equal(get(s, 'u_me', 'tasks/t6').body.task.later_notice, null);
+  assert.ok(get(s, 'u_me', 'search', { q: '알림' }).body.results.every((x) => x.requirement.later === false));
+});
+
+test('뒤 단계의 실패로 다음 조치가 바뀌는 것을 저장 전에 알 수 있고, 저장 결과와 같다', () => {
+  const s = mk(), rec = (u, b, k) => send(s, u, 'POST', 'tasks/t6/records', Object.assign({ body: 'x', evidence: 'x', criteria_version: 1 }, b), k);
+  rec('u_dev', { kind: 'impl' }, 'a'); rec('u_jisu1', { kind: 'func', outcome: 'pass' }, 'b');
+  for (const [kind, k] of [['field', 'c'], ['deploy', 'd']]) {
+    const t = get(s, 'u_me', 'tasks/t6').body.task, was = JSON.stringify(s), p = t.after_save[kind + ':fail'];
+    get(s, 'u_me', 'tasks/t6'); assert.equal(JSON.stringify(s), was); // 미리 보기는 아무것도 저장하지 않는다
+    const r = rec('u_me', { kind, outcome: 'fail' }, k).body.task;
+    assert.equal(p.next_action || t.next_action, r.next_action);
+    if (kind === 'field') assert.match(p.next_action, /^실사용자 검증에서 지적된 내용을 보완하고/);
+  }
+  // 남길 수 없는 종류에는 까닭이 있고 미리 보기는 없다.
+  const c = get(s, 'ai_claude', 'tasks/t6').body.task;
+  assert.match(c.record_refusals.impl, /업무 담당자 박도현\(플랫폼개발팀\) 님만/); assert.ok(c.record_refusals.field && !('impl' in c.after_save) && !('field:fail' in c.after_save));
+  assert.equal(c.record_refusals.func, null);
 });

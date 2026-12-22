@@ -1133,3 +1133,12 @@ button.dc-donut:hover .d-bg { stroke: var(--rule-strong); }
 .brk-sg h4 { font-size: 13px; font-weight: 650; margin: 0 0 8px; }
 .brk-sg h4 small { margin-left: 8px; font-size: 12px; font-weight: 500; color: var(--ink-3); }
 @media (max-width: 1150px) { .ring { flex: 1 1 0; } .rings { flex-wrap: nowrap; } }
+/* 후순위 요구사항의 결정 요청: 결정은 할 수 있지만 지금 급한 일로 보이지 않게, 강조 바탕을 쓰지 않는다 */
+.decision.later-req:not(.locked):not(.done) { background: var(--sheet); border-color: var(--hair); box-shadow: var(--lift); }
+.decision.later-req .dec-head h2 > .ic { color: var(--ink-3); }
+.decision.later-req .dec-why { margin-top: 0; }
+/* 상위 요구사항이 바뀐 내용: 이상 줄 아래에 이전 → 이후와 사유 */
+.issue > .req-diff { flex: 1 1 100%; display: grid; gap: 2px; font-size: 14px; font-weight: 500; }
+.issue > .req-diff > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.issue > .req-diff b { font-weight: 700; }
+.form .note.err p + p { margin-top: 4px; font-weight: 550; }
