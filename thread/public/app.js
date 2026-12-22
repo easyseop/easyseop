@@ -746,7 +746,7 @@
       if (route.view === 'home') { const ds = await Promise.all(home.projects.map((p) => api('GET', 'projects/' + p.id).catch(() => null))); if (my !== seq) return; home.projects.forEach((p, i) => { p.detail = ds[i]; }); }
       keepTyped(); // 응답을 기다리는 동안 친 글도 다시 그릴 때 남긴다
       S.home = home; S.data = data;
-      if (route.view === 'task') { S.task = data.task; unstash(S.task); if (route.part === 'edit' && !S.ui.mode) startEdit(); }
+      if (route.view === 'task') { S.task = data.task; unstash(S.task); if (route.part === 'edit' && !S.ui.mode) startEdit(true); }
       const inner = route.view === 'home' ? viewHome(home) : route.view === 'task' ? viewTask(data.task, route.part)
         : route.view === 'project' ? viewProject(data, route.focus) : route.view === 'search' ? viewSearch(data) : viewAgents(data);
       const open = document.getElementById('viewer') && document.getElementById('viewer').open;
@@ -787,9 +787,10 @@
   }
   window.addEventListener('hashchange', navigate);
 
-  function startEdit() {
+  function startEdit(fromRoute) {
     const t = S.task;
-    keepRec(); const rec = S.ui.rec ? Object.assign({}, S.ui) : null; // 기록을 쓰던 중이면 수정을 마치거나 취소한 뒤 그대로 돌려준다
+    if (!fromRoute) keepRec(); // 주소로 들어온 경우 화면에는 아직 이전 업무의 양식이 있다
+ const rec = S.ui.rec ? Object.assign({}, S.ui) : null; // 기록을 쓰던 중이면 수정을 마치거나 취소한 뒤 그대로 돌려준다
     S.ui = { mode: 'edit', base: t, draft: shape(t), recKeep: rec };
   }
   function readDraft() {
@@ -824,7 +825,7 @@
   function unstash(t) {
     if (S.ui.rec || S.ui.mode) return;
     const d = getDraft(); if (!d.rec && !d.edit) return;
-    const rec = d.rec ? Object.assign({ recHero: false, cv: t.criteria_version, rev: t.rev, seenImpl: t.latest_impl }, d.rec, { rec: true, recBack: 'draft' }) : null;
+    const rec = d.rec ? Object.assign({ recHero: false, kind: 'note', after: 'keep', cv: t.criteria_version, rev: t.rev, seenImpl: t.latest_impl }, d.rec, { rec: true, recBack: 'draft' }) : null;
     if (d.edit && d.edit.rev === t.rev) { S.ui = Object.assign(S.ui, { mode: 'edit', base: t, draft: d.edit.draft, recKeep: rec, editBack: true }); return; }
     if (d.edit && d.edit.base) { // 그 사이 업무가 바뀌었다. 옛 내용으로 덮어쓰지 않도록, 내가 고친 항목만 최신 내용 위에 다시 얹는다.
       const now = shape(t), mine = Object.keys(now).filter((k) => JSON.stringify(d.edit.draft[k]) !== JSON.stringify(d.edit.base[k]));
@@ -835,6 +836,8 @@
     if (rec) Object.assign(S.ui, rec);
   }
   window.addEventListener('pagehide', stash);
+  // 양식이 처음 보여 준 종류·인계는 그때부터 내가 쓰던 선택이다. 업무 상태가 바뀌어도 기본값을 새로 잡아 바꾸지 않는다.
+  function pinRec() { if (!S.ui.rec) return; const k = document.getElementById('r-kind'), a = document.querySelector('#rec-form input[name="after"]:checked'); if (!S.ui.kind) S.ui.kind = k ? k.value : 'note'; if (!S.ui.after) S.ui.after = a ? a.value : 'keep'; }
   function keepTyped() { const b = document.getElementById('r-body'); if (b && S.ui.rec) { const v = (id) => { const el = document.getElementById(id); return el ? el.value.trim() : ''; }; S.ui.body = b.value; S.ui.evidence = v('r-evidence'); S.ui.commit = v('r-commit'); S.ui.tp = v('r-tp'); S.ui.tt = v('r-tt'); } }
   // 양식의 선택(종류·결과·인계·대상)을 바꾸면 서버를 다시 읽지 않고 양식만 그 자리에서 다시 그린다. 응답을 기다리는 틈이 없어 치던 글과 초점이 끊기지 않는다.
   function paintRec() { const f = document.getElementById('rec-form'); if (f && S.task) { f.outerHTML = recordForm(S.task); return Promise.resolve(); } return render(); }
@@ -868,7 +871,7 @@
     else if (act === 'edit-back') { S.ui.mode = 'edit'; S.ui.viaComplete = false; render(); }
     else if (act === 'edit-save') { const { fields } = draftDiff(S.ui.base, S.ui.draft); save({ method: 'PATCH', path: 'tasks/' + S.ui.base.id, body: { rev: S.ui.base.rev, fields } }); }
     else if (act === 'decide') save({ method: 'POST', path: `tasks/${S.task.id}/decision`, body: { option: S.ui.option, rev: S.task.rev } });
-    else if (act === 'rec-open') { if (S.ui.mode) return; /* 수정·확인 중에는 기록 양식을 열지 않는다 */ if (S.ui.rec) { keepRec(); S.ui.recHero = v === 'pass'; await render(); const f = document.getElementById('rec-form'); if (f) f.scrollIntoView({ block: 'center' }); const rb = document.getElementById('r-body'); if (rb) rb.focus(); return; } /* 이미 쓰고 있으면 자리만 옮긴다. 선택과 글을 쓰기 시작한 기준은 건드리지 않는다. */ S.ui.rec = true; S.ui.recHero = v === 'pass'; S.ui.cv = S.task.criteria_version; S.ui.rev = S.task.rev; S.ui.seenImpl = S.task.latest_impl; if (v === 'pass') S.ui.afterAuto = true; if (v === 'pass') S.ui.after = S.task.status !== 'doing' ? 'keep' : S.task.assignee && S.task.assignee.id === S.viewer ? 'review' : S.task.did_work.includes(S.viewer) ? 'work' : 'keep'; await render(); const el = document.getElementById('rec-form'); el.scrollIntoView({ block: 'center' }); document.getElementById('r-body').focus(); }
+    else if (act === 'rec-open') { if (S.ui.mode) return; /* 수정·확인 중에는 기록 양식을 열지 않는다 */ if (S.ui.rec) { keepRec(); S.ui.recHero = v === 'pass'; await render(); const f = document.getElementById('rec-form'); if (f) f.scrollIntoView({ block: 'center' }); const rb = document.getElementById('r-body'); if (rb) rb.focus(); return; } /* 이미 쓰고 있으면 자리만 옮긴다. 선택과 글을 쓰기 시작한 기준은 건드리지 않는다. */ S.ui.rec = true; S.ui.recHero = v === 'pass'; S.ui.cv = S.task.criteria_version; S.ui.rev = S.task.rev; S.ui.seenImpl = S.task.latest_impl; if (v === 'pass') S.ui.afterAuto = true; if (v === 'pass') S.ui.after = S.task.status !== 'doing' ? 'keep' : S.task.assignee && S.task.assignee.id === S.viewer ? 'review' : S.task.did_work.includes(S.viewer) ? 'work' : 'keep'; await render(); const el = document.getElementById('rec-form'); pinRec(); el.scrollIntoView({ block: 'center' }); document.getElementById('r-body').focus(); }
     else if (act === 'rec-close') { putDraft('rec', null); S.ui = {}; render(); }
     else if (act === 'brk') { S.ui.brk = S.ui.brk === v ? null : v; render().then(() => { const el = document.getElementById('brk'); const b = document.querySelector(`.ring-b[data-v="${v}"], .dc-donut[data-v="${v}"]`); if (b) b.focus({ preventScroll: true }); if (el) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }); }
     else if (act === 'goto') { if (!document.getElementById(v) && S.ui.filter && S.ui.filter !== 'all') { S.ui.filter = 'all'; render().then(() => goto(v)); } else goto(v); } // 걸러 보는 중이라 그 중간 목표가 안 보이면 걸러 보기를 풀고 간다
