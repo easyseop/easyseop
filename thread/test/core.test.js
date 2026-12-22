@@ -384,7 +384,7 @@ test('구성원이 요구사항 아래에 업무를 등록하고, 구성원이 �
   assert.ok(get(s, 'u_me', 'projects/p3').body.milestones[0].requirements[0].tasks.length === before + 1);
 });
 
-test('결정 요청은 업무를 막힘으로 바꾸고 결정권자의 판단 대기에 올린다', () => {
+test('결정 요청은 업무를 막힘으로 바꾸고 결정권자의 결정 대기에 올린다', () => {
   const s = mk();
   const id = send(s, 'ai_claude', 'POST', 'tasks', { requirement_id: 'r33', title: '근거 자동 수집', goal: 'g', done_criteria: ['c'], next_action: 'n' }, 'a').body.saved.task_id;
   const opt = (l, to) => ({ label: l, effect: '영향', next_action: '조치', next_owner_id: to });

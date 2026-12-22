@@ -226,9 +226,9 @@
       <span class="hand-st">${['blocked', 'hold'].includes(t.status) ? chip(t.status) : ''}</span>
       <span class="hand-body"><b class="hand-title" title="업무: ${esc(t.title)}">${esc(t.requirement && t.requirement.title ? t.requirement.title : t.title)}</b>${dup ? `<span class="hand-task"><small>업무</small>${esc(t.title)}</span>` : ''}${reasonLine(t)}
         ${t.failing.length || (t.redo || []).length ? `<span class="flag-line">${flags(t)}</span>` : ''}${nextLine(t)}</span>
-      <span class="hand-meta" title="${esc(by)}"><span class="crumb">${esc(t.project.name)}${(() => { const st = stageOf(t); return st && st.n ? ` <b class="dec-stage">${st.n}단계</b>` : ''; })()}</span>${from ? `<span class="hand-from">${from}</span>` : ''}${when(t.handoff_from ? t.handed_at : t.updated_at)}</span></a></li>`;
+      <span class="hand-meta" title="${esc(by)}"><span class="crumb">${esc(t.project.name)}${(() => { const st = stageOf(t); return st && st.n ? ` <b class="dec-stage">중간 목표 ${st.n}</b>` : ''; })()}</span>${from ? `<span class="hand-from">${from}</span>` : ''}${when(t.handoff_from ? t.handed_at : t.updated_at)}</span></a></li>`;
   }
-  // 판단 대기 한 건: 질문이 제목이다. 인계받은 업무와 모양이 다르다(갈림 표시, 결정 단추).
+  // 결정 대기 한 건: 질문이 제목이다. 인계받은 업무와 모양이 다르다(갈림 표시, 결정 단추).
   // 이 업무가 프로젝트의 몇 번째 중간 목표(단계)에 속하는지. 홈 자료의 진척에서 찾는다.
   function stageOf(t) {
     if (!t.milestone) return null;
@@ -239,7 +239,7 @@
   function decideItem(t) {
     return `<li><a class="decide" href="#task-${t.id}-decide" title="${esc(`${t.requested_by.name}(${t.requested_by.team}) 요청 · ${abs(t.requested_at)}`)}">
       <span class="dec-ic">${icon('fork')}</span>
-      <span class="dec-body"><b>${esc(t.question)}</b><span class="dec-meta"><span class="crumb">${esc(t.project.name)}</span>${(() => { const st = stageOf(t); return st && st.n ? `<span class="dec-stage">${st.n}단계</span>` : ''; })()}${t.requirement && t.requirement.title ? `<span class="clip"><small>요구사항</small> ${esc(t.requirement.title)}</span>` : ''}${when(t.requested_at)}</span></span>
+      <span class="dec-body"><b>${esc(t.question)}</b><span class="dec-meta"><span class="crumb">${esc(t.project.name)}</span>${(() => { const st = stageOf(t); return st && st.n ? `<span class="dec-stage">중간 목표 ${st.n}</span>` : ''; })()}${t.requirement && t.requirement.title ? `<span class="clip"><small>요구사항</small> ${esc(t.requirement.title)}</span>` : ''}${when(t.requested_at)}</span></span>
       <span class="go">결정</span></a></li>`;
   }
   function viewHome(h) {
@@ -265,11 +265,11 @@
       const ms = p.progress.milestones, ci = ms.findIndex((m) => m.state === 'current'), mc = myCount(p.id);
       return `<li><a class="proj" href="#project-${p.id}">
         <span class="proj-top"><b>${esc(p.name)}</b><span class="count"><b>${p.progress.done}</b>/${p.progress.total} 완료</span></span>
-        <span class="stagebar" role="img" aria-label="${esc(ms.map((m, i) => `${i + 1}단계 ${m.title}: ${m.total}개 중 ${m.done}개 완료`).join(', '))}">${ms.map((m) => `<i class="sb ms-${m.state}" style="--n:${Math.max(1, m.total)};--f:${m.total ? Math.round((m.done / m.total) * 100) : 0}%"></i>`).join('')}</span>
-        <span class="proj-now">${ci >= 0 ? `<span class="now-name"><b>${ci + 1}단계</b><small>/ ${ms.length}</small>${esc(ms[ci].title)}</span>` : `<span class="now-name off">${p.progress.total && p.progress.done === p.progress.total ? '요구사항 모두 완료' : '진행 중인 중간 목표 없음'}</span>`}
+        <span class="stagebar" role="img" aria-label="${esc(ms.map((m, i) => `중간 목표 ${i + 1} ${m.title}: ${m.total}개 중 ${m.done}개 완료`).join(', '))}">${ms.map((m) => `<i class="sb ms-${m.state}" style="--n:${Math.max(1, m.total)};--f:${m.total ? Math.round((m.done / m.total) * 100) : 0}%"></i>`).join('')}</span>
+        <span class="proj-now">${ci >= 0 ? `<span class="now-name"><b>중간 목표 ${ci + 1}</b><small>/${ms.length}</small>${esc(ms[ci].title)}</span>` : `<span class="now-name off">${p.progress.total && p.progress.done === p.progress.total ? '요구사항 모두 완료' : '진행 중인 중간 목표 없음'}</span>`}
           <span class="proj-flags">${p.blocked ? `<span class="pf bad">막힘 ${p.blocked}</span>` : ''}${mc ? `<span class="pf mine">처리할 업무 ${mc}</span>` : ''}</span></span></a></li>`;
     }).join('');
-    const decSec = `<section class="dec-sec" aria-labelledby="h-dec"><h2 id="h-dec">판단 대기 <span class="num">${h.decisions.length}</span></h2>
+    const decSec = `<section class="dec-sec" aria-labelledby="h-dec"><h2 id="h-dec">결정 대기 <span class="num">${h.decisions.length}</span></h2>
             <ul class="decides">${h.decisions.map(decideItem).join('')}</ul></section>`;
     const handSec = `<section aria-labelledby="h-hand"><h2 id="h-hand">인계받은 업무 <span class="num">${h.handoffs.length}</span></h2>
             ${h.handoffs.length ? `<ul class="hands">${h.handoffs.map(homeItem).join('')}</ul>` : '<p class="none-line">인계받은 업무가 없습니다.</p>'}</section>`;
@@ -336,7 +336,7 @@
         <ol class="rings">${p.milestones.map((m, i) => {
           const tt = m.requirements.length, d = m.requirements.filter((r) => r.status === 'done').length, st = stateOf(m), pc = tt ? Math.round((d / tt) * 100) : 0, C = 2 * Math.PI * 20;
           return `<li class="ring ms-${st}"><button class="ring-b" data-act="brk" data-v="${m.id}" aria-expanded="${bk === m.id}" aria-controls="brk"><span class="ring-g" aria-hidden="true"><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="20" class="d-bg"/><circle cx="24" cy="24" r="20" class="d-fg${pc ? '' : ' zero'}" stroke-dasharray="${(C * pc / 100).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 24 24)"/></svg><i>${pc}<small>%</small></i></span>
-            <span class="ring-t"><span class="ring-step"><span class="sr">중간 목표 </span>${i + 1}단계${st === 'current' ? ' <em class="now">현재 위치</em>' : ''}</span><b>${esc(m.title)}</b><span class="cnt">요구사항 ${d}/${tt} 완료</span></span><i class="chev" aria-hidden="true"></i></button></li>`;
+            <span class="ring-t"><span class="ring-step">중간 목표 ${i + 1}${st === 'current' ? ' <em class="now">현재 위치</em>' : ''}</span><b>${esc(m.title)}</b><span class="cnt">요구사항 ${d}/${tt} 완료</span></span><i class="chev" aria-hidden="true"></i></button></li>`;
         }).join('')}</ol>`;
     // 브리핑: 들어오자마자 두 가지를 답한다 — 성공 조건까지 얼마나 남았나, 마지막으로 본 뒤 무엇이 달라졌나.
     // 문장은 지어 쓰지 않고 기록에서 계산한 것만 적는다.
@@ -356,13 +356,13 @@
       if (!bk) return '';
       const ms = bk === 'all' ? p.milestones : p.milestones.filter((m) => m.id === bk);
       const rs = ms.flatMap((m) => m.requirements), d = rs.filter((r) => r.status === 'done').length, pc = rs.length ? Math.round((d / rs.length) * 100) : 0;
-      const head = bk === 'all' ? '전체 진척 내역' : `${p.milestones.indexOf(ms[0]) + 1}단계 진척 내역`;
+      const head = bk === 'all' ? '전체 진척 내역' : `중간 목표 ${p.milestones.indexOf(ms[0]) + 1} 진척 내역`;
       const row = (r) => { const n = r.tasks.length, td = r.tasks.filter((t) => t.status === 'done').length;
         return `<li class="brk-req"><div class="brk-r">${chip(r.status)}<button class="link brk-t" data-act="goto" data-v="req-${r.id}">${esc(r.title)}</button><span class="brk-n">${n ? `업무 ${td}/${n} 완료` : r.hidden_tasks ? '' : '연결된 업무 없음'}</span></div>
           ${n ? `<ul class="brk-tasks">${r.tasks.map((t) => `<li>${chip(t.status)}<a href="#task-${t.id}">${esc(t.title)}</a>${t.status !== 'done' && t.next_owner ? `<span class="brk-who"><small>다음 조치</small>${who(t.next_owner, 'mini')}</span>` : ''}</li>`).join('')}</ul>` : ''}${r.hidden_tasks ? `<p class="req-note lock">${icon('lock')}열람 제한 업무 ${r.hidden_tasks}건</p>` : ''}</li>`; };
       return `<div class="brk" id="brk" role="region" aria-label="${head}"><div class="brk-head"><h3>${head}</h3><span class="brk-eq">완료 요구사항 <b>${d}개</b> / 전체 ${rs.length}개 = <b>${pc}%</b></span><button class="link" data-act="brk" data-v="${bk}">닫기</button></div>
         <p class="brk-rule">요구사항은 연결된 업무가 모두 완료되면 완료로 계산됩니다. 후순위 요구사항은 제외됩니다.</p>
-        ${ms.map((m) => `<h4 class="brk-m"><span>${p.milestones.indexOf(m) + 1}단계</span>${esc(m.title)}<small>요구사항 ${m.requirements.filter((r) => r.status === 'done').length}/${m.requirements.length} 완료</small></h4><ul class="brk-list">${m.requirements.map(row).join('')}</ul>`).join('')}</div>`;
+        ${ms.map((m) => `<h4 class="brk-m"><span>중간 목표 ${p.milestones.indexOf(m) + 1}</span>${esc(m.title)}<small>요구사항 ${m.requirements.filter((r) => r.status === 'done').length}/${m.requirements.length} 완료</small></h4><ul class="brk-list">${m.requirements.map(row).join('')}</ul>`).join('')}</div>`;
     })();
     const sinceLine = groups.length ? `<details class="brief-since"><summary>${sc && sc.at ? '미확인 변경' : '최근 변경'} 요구사항 <b>${groups.length}개</b></summary>
           <ul class="gap">${groups.map((g) => `<li><button class="gap-row" data-act="goto" data-v="req-${g.requirement.id}">${chip(g.requirement.status)}<b class="clip">${esc(g.requirement.title)}</b><span class="gap-what clip lv-${g.level}">${esc(g.headline)}${g.count > 1 ? ` <small>외 ${g.count - 1}건</small>` : ''}</span></button></li>`).join('')}</ul></details>` : '';
@@ -774,7 +774,8 @@
 
   function startEdit() {
     const t = S.task;
-    S.ui = { mode: 'edit', base: t, draft: shape(t) };
+    keepRec(); const rec = S.ui.rec ? Object.assign({}, S.ui) : null; // 기록을 쓰던 중이면 수정을 마치거나 취소한 뒤 그대로 돌려준다
+    S.ui = { mode: 'edit', base: t, draft: shape(t), recKeep: rec };
   }
   function readDraft() {
     const v = (id) => document.getElementById(id).value.trim();
@@ -809,13 +810,13 @@
     else if (act === 'seen') { try { await api('POST', 'home/seen', { until: S.home.since.until }, newKey()); } catch { /* 다음에 다시 누를 수 있다 */ } render(); }
     else if (act === 'filter') { const was = S.ui.filter; S.ui.filter = v; render().then(() => { const b = document.querySelector(v === 'all' ? (was && was !== 'all' ? `.dc-leg .fbtn[data-v="${was}"]` : '.dc-leg .fbtn') : `.dc-leg .fbtn[aria-pressed="true"]`); if (b) b.focus({ preventScroll: true }); }); } // 다시 그린 뒤에도 초점을 상태 단추에 둔다
     else if (act === 'edit') { startEdit(); S.flash = null; await render(); document.getElementById('f-title').focus(); }
-    else if (act === 'edit-cancel') { S.ui = {}; render(); }
+    else if (act === 'edit-cancel') { S.ui = S.ui.recKeep || {}; render(); }
     else if (act === 'complete') { startEdit(); S.ui.draft.status = 'done'; S.ui.mode = 'confirm'; S.flash = null; await render(); window.scrollTo(0, 0); }
     else if (act === 'edit-back') { S.ui.mode = 'edit'; render(); }
     else if (act === 'edit-save') { const { fields } = draftDiff(S.ui.base, S.ui.draft); save({ method: 'PATCH', path: 'tasks/' + S.ui.base.id, body: { rev: S.ui.base.rev, fields } }); }
     else if (act === 'decide') save({ method: 'POST', path: `tasks/${S.task.id}/decision`, body: { option: S.ui.option, rev: S.task.rev } });
     else if (act === 'rec-open') { S.ui.rec = true; S.ui.recHero = v === 'pass'; S.ui.cv = S.task.criteria_version; S.ui.rev = S.task.rev; S.ui.seenImpl = S.task.latest_impl; if (v === 'pass') S.ui.afterAuto = true; if (v === 'pass') S.ui.after = S.task.status !== 'doing' ? 'keep' : S.task.assignee && S.task.assignee.id === S.viewer ? 'review' : S.task.did_work.includes(S.viewer) ? 'work' : 'keep'; await render(); const el = document.getElementById('rec-form'); el.scrollIntoView({ block: 'center' }); document.getElementById('r-body').focus(); }
-    else if (act === 'rec-close') { S.ui.rec = false; render(); }
+    else if (act === 'rec-close') { S.ui = {}; render(); }
     else if (act === 'brk') { S.ui.brk = S.ui.brk === v ? null : v; render().then(() => { const el = document.getElementById('brk'); const b = document.querySelector(`.ring-b[data-v="${v}"], .dc-donut[data-v="${v}"]`); if (b) b.focus({ preventScroll: true }); if (el) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }); }
     else if (act === 'goto') { if (!document.getElementById(v) && S.ui.filter && S.ui.filter !== 'all') { S.ui.filter = 'all'; render().then(() => goto(v)); } else goto(v); } // 걸러 보는 중이라 그 중간 목표가 안 보이면 걸러 보기를 풀고 간다
     else if (act === 'stage') { const d = document.getElementById('sgd-' + v); if (d) { d.hidden = !d.hidden; b.setAttribute('aria-expanded', String(!d.hidden)); (S.ui.stages = S.ui.stages || {})[v] = !d.hidden; } }
@@ -832,7 +833,7 @@
     const act = e.target.dataset.act;
     if ((S.pending || S.saving) && act) { paintFlash(); return; }
     if (act === 'pick') { S.ui.option = e.target.value; render().then(() => { const el = document.getElementById('opt-' + S.ui.option); if (el) el.focus({ preventScroll: true }); const w = document.getElementById('will'); if (w) w.scrollIntoView({ block: 'nearest' }); }); }
-    else if (act === 'rec-kind') { keepRec(); if (S.ui.act && /(결과를 (검증|검수)하고 (검증|검수) 결과를 기록한다|다시 확인하고 결과를 기록한다|다시 배포하고 결과를 기록한다|수행하고 결과를 기록한다)$/.test(S.ui.act)) S.ui.act = null; /* 손대지 않은 기본 요청 문구는 종류에 맞게 다시 채운다 */ S.ui.kind = e.target.value; if (e.target.value === 'impl' && (!S.ui.after || S.ui.after === 'keep')) { S.ui.after = 'review'; S.ui.to = ''; S.ui.act = null; } else if (!['note', 'impl'].includes(e.target.value) && S.ui.after === 'review') { S.ui.after = 'keep'; S.ui.to = ''; S.ui.act = null; } paintRec().then(() => document.getElementById('r-kind').focus()); }
+    else if (act === 'rec-kind') { keepRec(); if (S.ui.act && /(결과를 (검증|검수)하고 (검증|검수) 결과를 기록한다|다시 확인하고 결과를 기록한다|다시 배포하고 결과를 기록한다|수행하고 결과를 기록한다)$/.test(S.ui.act)) S.ui.act = null; /* 손대지 않은 기본 요청 문구는 종류에 맞게 다시 채운다 */ S.ui.kind = e.target.value; S.ui.outcome = ''; if (e.target.value === 'impl' && (!S.ui.after || S.ui.after === 'keep')) { S.ui.after = 'review'; S.ui.to = ''; S.ui.act = null; } else if (!['note', 'impl'].includes(e.target.value) && S.ui.after === 'review') { S.ui.after = 'keep'; S.ui.to = ''; S.ui.act = null; } paintRec().then(() => document.getElementById('r-kind').focus()); }
     else if (act === 'rec-outcome') { const fid = e.target.id; keepRec(); S.ui.outcome = e.target.value; paintRec().then(() => { const el = document.getElementById(fid); if (el) el.focus({ preventScroll: true }); }); }
     else if (act === 'drop') S.dropNext = e.target.checked;
     else if (e.target.id === 'f-status') { document.getElementById('f-reason-wrap').hidden = !['blocked', 'hold'].includes(e.target.value); document.getElementById('f-reason-l').textContent = e.target.value === 'hold' ? '보류 사유' : '막힘 사유'; }

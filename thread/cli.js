@@ -19,7 +19,7 @@ const STATUS = { todo: '시작 전', doing: '진행 중', blocked: '막힘', hol
 const HELP = `thread — Thread에 읽고 쓰는 명령 도구
 
 읽기
-  thread inbox                         나에게 온 판단 대기·인계받은 업무
+  thread inbox                         나에게 온 결정 대기·인계받은 업무
   thread show <업무>                   업무 하나의 인계 내용, 검증 단계와 근거, 결정 대기 내용, 최근 기록
   thread changes                       미확인 변경(요구사항별). 읽기만 하며 확인 처리하지 않는다
   thread projects                      내가 속한 프로젝트 목록
@@ -306,7 +306,7 @@ const CMD = {
   async inbox() {
     const h = await api('GET', 'home');
     console.log(`${h.me.name}(${h.me.team})의 처리할 업무 ${h.decisions.length + h.handoffs.length}건`);
-    if (h.decisions.length) { console.log('\n판단 대기'); h.decisions.forEach((t) => console.log(`- ${t.question}\n    업무: ${t.title} (id ${t.id})`)); }
+    if (h.decisions.length) { console.log('\n결정 대기'); h.decisions.forEach((t) => console.log(`- ${t.question}\n    업무: ${t.title} (id ${t.id})`)); }
     if (h.handoffs.length) { console.log('\n인계받은 업무'); h.handoffs.forEach((t) => console.log(`- ${t.title}\n    다음 조치: ${t.next_action}\n    상태 ${STATUS[t.status]}${t.handoff_from ? ` · ${who(t.handoff_from)}에게서 옴` : ''} (id ${t.id})`)); }
   },
   async show({ pos }) {
