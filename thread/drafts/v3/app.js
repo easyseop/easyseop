@@ -137,13 +137,13 @@
       const myRec = out.replayed && out.task && out.saved && out.saved.record_id ? out.task.records.find((r) => r.id === out.saved.record_id) : null;
       if (myRec && myRec.void) { // 끊겼던 저장은 반영됐지만 그 사이 효력을 잃었다
         S.flash = { type: 'err', title: '이전 저장은 반영되었지만, 그 뒤 효력을 잃었습니다', lines: ['그 사이 구현이 다시 보고되었거나 담당자가 바뀌었습니다. 아래의 현재 상태를 확인하고 다시 검증해 주세요.'] };
-        S.ui = {}; await render(); window.scrollTo(0, 0); return;
+        settle(); await render(); window.scrollTo(0, 0); return;
       }
       store.setS('thread.pending', '');
       if (out.replayed && out.changed_since) { // 끊겼던 저장은 반영됐지만 그 뒤 다른 변경이 있었다. 당시 결과를 지금 상태처럼 보여 주지 않는다.
         S.flash = { type: 'err', title: '이전 저장은 반영되었지만, 그 뒤 업무가 다시 변경되었습니다', lines: [ch && ch.length ? `당시 결과: ${ch.map((c) => `${c.label} ${c.to}`).join(', ')}` : out.saved && out.saved.summary ? `당시 결과: ${out.saved.summary}` : null, '두 번 저장되지 않았습니다. 아래의 현재 상태를 확인해 주세요.'].filter(Boolean) };
         if (location.hash !== from) { lockForms(false); paintFlash(); return; }
-        S.ui = {}; await render(); window.scrollTo(0, 0); return;
+        settle(); await render(); window.scrollTo(0, 0); return;
       }
       S.flash = {
         type: 'ok', title: '반영되었습니다', changes: ch,
@@ -158,7 +158,7 @@
       S.ui = rk && rk.rec && (rk.body || rk.evidence || rk.commit) ? { rec: true, recHero: false, body: rk.body, evidence: rk.evidence, commit: rk.commit, tp: rk.tp, tt: rk.tt, recBack: 'edit' } : {};
       await render();
       if (S.ui.rec && S.flash && S.flash.lines) { S.flash.lines.push('작성하던 기록은 아래 기록 구역에 그대로 있습니다.'); paintFlash(); }
-      if (S.ui.rec && S.task) { S.ui.cv = S.task.criteria_version; S.ui.rev = S.task.rev; S.ui.seenImpl = S.task.latest_impl; }
+      if (S.ui.rec && S.task) { S.ui.cv = S.task.criteria_version; S.ui.rev = S.task.rev; S.ui.seenImpl = (rk && rk.seenImpl) || S.task.latest_impl; }
       window.scrollTo(0, 0);
     } catch (e) {
       S.saving = false;
@@ -797,8 +797,12 @@
     if (S.ui.mode && document.getElementById('f-title') && S.ui.mode === 'edit') readDraft();
     if (S.ui.rec) keepRec();
     const r = S.ui.rec ? S.ui : S.ui.recKeep;
-    if (r) putDraft('rec', r.body || r.evidence || r.commit ? { body: r.body || '', evidence: r.evidence || '', commit: r.commit || '', tp: r.tp || '', tt: r.tt || '' } : null);
+    if (r) putDraft('rec', r.body || r.evidence || r.commit ? { body: r.body || '', evidence: r.evidence || '', commit: r.commit || '', tp: r.tp || '', tt: r.tt || '', seenImpl: r.seenImpl || null } : null);
     if (S.ui.mode && S.ui.draft && S.ui.base) putDraft('edit', JSON.stringify(S.ui.draft) !== JSON.stringify(shape(S.ui.base)) ? { rev: S.ui.base.rev, draft: S.ui.draft } : null);
+  }
+  function settle() {
+    const rk = S.ui.recKeep; S.ui = {}; putDraft('edit', null);
+    putDraft('rec', rk && (rk.body || rk.evidence || rk.commit) ? { body: rk.body || '', evidence: rk.evidence || '', commit: rk.commit || '', tp: rk.tp || '', tt: rk.tt || '', seenImpl: rk.seenImpl || null } : null);
   }
   function unstash(t) {
     if (S.ui.rec || S.ui.mode || S.saving) return;
@@ -806,7 +810,7 @@
     const rec = d.rec ? Object.assign({ rec: true, recHero: false, recBack: 'draft', cv: t.criteria_version, rev: t.rev, seenImpl: t.latest_impl }, d.rec) : null;
     if (d.edit && d.edit.rev === t.rev) { S.ui = Object.assign(S.ui, { mode: 'edit', base: t, draft: d.edit.draft, recKeep: rec }); return; }
     if (d.edit) putDraft('edit', null); // 그 사이 업무가 바뀌었으면 옛 수정 내용은 되살리지 않는다
-    if (rec) Object.assign(S.ui, rec);
+    if (rec) { if (!rec.seenImpl) rec.seenImpl = t.latest_impl; Object.assign(S.ui, rec); }
   }
   window.addEventListener('pagehide', stash);
   function keepTyped() { const b = document.getElementById('r-body'); if (b && S.ui.rec) { const v = (id) => { const el = document.getElementById(id); return el ? el.value.trim() : ''; }; S.ui.body = b.value; S.ui.evidence = v('r-evidence'); S.ui.commit = v('r-commit'); S.ui.tp = v('r-tp'); S.ui.tt = v('r-tt'); } }
@@ -851,7 +855,7 @@
     else if (act === 'mile') { const sec = document.getElementById('mile-' + v), on = sec.classList.contains('closed'); setMile(v, on); if (b.closest('.rest')) { const tg = sec.querySelector('.mile-tog'); if (tg) tg.focus(); } }
     else if (act === 'req') setReq(v, document.getElementById('reqm-' + v).hidden);
     else if (act === 'retry' && S.pending) { if (S.pending.op) save(S.pending.op); else { await resolvePending(); render(); } }
-    else if (act === 'check') { const applied = await resolvePending(); if (applied) S.ui = {}; if (applied !== null) { await render(); window.scrollTo(0, 0); } else paintFlash(); }
+    else if (act === 'check') { const applied = await resolvePending(); if (applied) settle(); if (applied !== null) { await render(); window.scrollTo(0, 0); } else paintFlash(); }
     else if (act === 'flash-close') { S.flash = null; S.pending = null; paintFlash(); }
     else if (act === 'poll') { try { await api('POST', `agents/${v}/poll`, {}, newKey()); S.flash = null; } catch { S.flash = { type: 'err', title: '조회 요청을 보내지 못했습니다', lines: ['연결 상태를 확인한 뒤 다시 조회해 주세요.'] }; } render(); }
     else if (act === 'link') { await api('POST', 'demo/agent-link', { id: v, reachable: b.dataset.on === '1' }, newKey()); await api('POST', `agents/${v}/poll`, {}, newKey()); render(); }
