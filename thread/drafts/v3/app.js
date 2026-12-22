@@ -152,8 +152,11 @@
         S.flash = { type: 'ok', title: '이전 저장이 반영되었습니다', lines: ['이 화면에서 누른 저장이 있었다면 보내지 않았습니다. 다시 눌러 주세요.'] };
         lockForms(false); paintFlash(); return;
       }
-      S.ui = {};
+      // 기록을 쓰던 중에 업무를 수정해 저장했으면, 쓰던 글은 돌려준다. 종류·인계·대상은 바뀐 업무 상태에 맞춰 새로 잡는다.
+      const rk = S.ui.recKeep;
+      S.ui = rk && rk.rec && (rk.body || rk.evidence || rk.commit) ? { rec: true, recHero: false, body: rk.body, evidence: rk.evidence, commit: rk.commit, tp: rk.tp, tt: rk.tt, recBack: true } : {};
       await render();
+      if (S.ui.rec && S.task) { S.ui.cv = S.task.criteria_version; S.ui.rev = S.task.rev; S.ui.seenImpl = S.task.latest_impl; }
       window.scrollTo(0, 0);
     } catch (e) {
       S.saving = false;
@@ -537,6 +540,7 @@
     // 순서는 사람이 정하는 순서다: 무엇을 남기나(종류·결과) → 내용과 근거 → 누구에게 넘기나 → 저장하면 무엇이 바뀌나 → 저장.
     // 생략 가능한 재확인 근거(코드 변경 번호, 시험 건수)는 접어 둔다. 값이 들어 있으면 펼친 채로 둔다.
     return `<form id="rec-form" class="form rec-form">
+      ${S.ui.recBack ? '<p class="note wide" role="status">수정 전에 작성하던 내용입니다. 종류와 인계는 변경된 업무 상태에 맞춰 다시 선택해 주세요.</p>' : ''}
       <label ${kinds.length > 1 ? '' : 'hidden'}>종류<select id="r-kind" name="kind" data-act="rec-kind">${kinds.map(([v, l]) => `<option value="${v}" ${k === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>${k === 'impl' ? `<small class="hint">${fs0 && ['fail', 'redo'].includes(fs0.state) ? '수정 없이 검증만 다시 요청할 때는 종류를 ‘메모’로 선택해 주세요.' : '아직 구현 중이어서 메모만 남길 때는 종류를 ‘메모’로 선택해 주세요.'}</small>` : k === 'note' && later && built ? `<small class="hint">코드를 고쳤다면 ‘구현 완료 보고’로 선택해 주세요. 이 경우 ${esc(f3.label)}도 다시 받아야 합니다.</small>` : ''}</label>
       <fieldset class="verdict" ${needs ? '' : 'hidden'}><legend>결과</legend>
         <label class="radio"><input type="radio" name="outcome" id="r-pass" value="pass" ${oc === 'pass' ? 'checked' : ''} data-act="rec-outcome">${outWord(t, k, 'pass')}</label>
