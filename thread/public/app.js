@@ -132,6 +132,7 @@
     try {
       const out = await api(pend.op.method, pend.op.path, pend.op.body, pend.key);
       S.saving = false; store.setS('thread.pending', '');
+      if (location.hash === from) putDraft(/\/records$/.test(pend.op.path) ? 'rec' : 'edit', null); // 저장된 것은 더 보관하지 않는다
       const ch = out.saved && out.saved.changes;
       const myRec = out.replayed && out.task && out.saved && out.saved.record_id ? out.task.records.find((r) => r.id === out.saved.record_id) : null;
       if (myRec && myRec.void) { // 끊겼던 저장은 반영됐지만 그 사이 효력을 잃었다
@@ -154,7 +155,7 @@
       }
       // 기록을 쓰던 중에 업무를 수정해 저장했으면, 쓰던 글은 돌려준다. 종류·인계·대상은 바뀐 업무 상태에 맞춰 새로 잡는다.
       const rk = S.ui.recKeep;
-      S.ui = rk && rk.rec && (rk.body || rk.evidence || rk.commit) ? { rec: true, recHero: false, body: rk.body, evidence: rk.evidence, commit: rk.commit, tp: rk.tp, tt: rk.tt, recBack: true } : {};
+      S.ui = rk && rk.rec && (rk.body || rk.evidence || rk.commit) ? { rec: true, recHero: false, body: rk.body, evidence: rk.evidence, commit: rk.commit, tp: rk.tp, tt: rk.tt, recBack: 'edit' } : {};
       await render();
       if (S.ui.rec && S.flash && S.flash.lines) { S.flash.lines.push('작성하던 기록은 아래 기록 구역에 그대로 있습니다.'); paintFlash(); }
       if (S.ui.rec && S.task) { S.ui.cv = S.task.criteria_version; S.ui.rev = S.task.rev; S.ui.seenImpl = S.task.latest_impl; }
@@ -541,7 +542,7 @@
     // 순서는 사람이 정하는 순서다: 무엇을 남기나(종류·결과) → 내용과 근거 → 누구에게 넘기나 → 저장하면 무엇이 바뀌나 → 저장.
     // 생략 가능한 재확인 근거(코드 변경 번호, 시험 건수)는 접어 둔다. 값이 들어 있으면 펼친 채로 둔다.
     return `<form id="rec-form" class="form rec-form">
-      ${S.ui.recBack ? '<p class="note wide" role="status">수정 전에 작성하던 내용입니다. 선택 항목은 변경된 업무 상태에 맞춰 초기화되었으니 확인한 뒤 저장해 주세요.</p>' : ''}
+      ${S.ui.recBack ? `<p class="note wide" role="status">${S.ui.recBack === 'edit' ? '수정 전에' : '이 업무에서'} 작성하던 내용입니다. 현재 업무 상태를 확인한 뒤 저장해 주세요.</p>` : ''}
       <label ${kinds.length > 1 ? '' : 'hidden'}>종류<select id="r-kind" name="kind" data-act="rec-kind">${kinds.map(([v, l]) => `<option value="${v}" ${k === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>${k === 'impl' ? `<small class="hint">${fs0 && ['fail', 'redo'].includes(fs0.state) ? '수정 없이 검증만 다시 요청할 때는 종류를 ‘메모’로 선택해 주세요.' : '아직 구현 중이어서 메모만 남길 때는 종류를 ‘메모’로 선택해 주세요.'}</small>` : k === 'note' && later && built ? `<small class="hint">코드를 고쳤다면 ‘구현 완료 보고’로 선택해 주세요. 이 경우 ${esc(f3.label)}도 다시 받아야 합니다.</small>` : ''}</label>
       <fieldset class="verdict" ${needs ? '' : 'hidden'}><legend>결과</legend>
         <label class="radio"><input type="radio" name="outcome" id="r-pass" value="pass" ${oc === 'pass' ? 'checked' : ''} data-act="rec-outcome">${outWord(t, k, 'pass')}</label>
@@ -736,7 +737,7 @@
       if (route.view === 'home') { const ds = await Promise.all(home.projects.map((p) => api('GET', 'projects/' + p.id).catch(() => null))); if (my !== seq) return; home.projects.forEach((p, i) => { p.detail = ds[i]; }); }
       keepTyped(); // 응답을 기다리는 동안 친 글도 다시 그릴 때 남긴다
       S.home = home; S.data = data;
-      if (route.view === 'task') { S.task = data.task; if (route.part === 'edit' && !S.ui.mode) startEdit(); }
+      if (route.view === 'task') { S.task = data.task; unstash(S.task); if (route.part === 'edit' && !S.ui.mode) startEdit(); }
       const inner = route.view === 'home' ? viewHome(home) : route.view === 'task' ? viewTask(data.task, route.part)
         : route.view === 'project' ? viewProject(data, route.focus) : route.view === 'search' ? viewSearch(data) : viewAgents(data);
       const open = document.getElementById('viewer') && document.getElementById('viewer').open;
@@ -762,7 +763,7 @@
   const DEPTH = { home: 0, project: 1, search: 1, agents: 1, task: 2 };
   let lastDepth = null;
   async function navigate() {
-    S.ui = {}; if (parseHash().view !== 'search') S.q = ''; if (S.pending) await resolvePending(); else if (!S.saving) S.flash = null;
+    stash(); S.ui = {}; if (parseHash().view !== 'search') S.q = ''; if (S.pending) await resolvePending(); else if (!S.saving) S.flash = null;
     const d = DEPTH[parseHash().view], root = document.documentElement;
     const run = async () => { S.fresh = true; const r = await render(); if (r) focusPart(r); };
     const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -787,6 +788,27 @@
     const st = v('f-status');
     S.ui.draft = { title: v('f-title'), status: st, next_owner_id: v('f-owner'), blocked_reason: ['blocked', 'hold'].includes(st) ? v('f-reason') : '', next_action: v('f-next'), current_state: v('f-state'), done_criteria: v('f-criteria').split('\n').map((s) => s.trim()).filter(Boolean) };
   }
+  // 쓰던 기록과 수정 내용은 다른 화면에 다녀오거나 새로 고쳐도 남는다. 보는 사람·업무별로 이 창에만 둔다.
+  const draftKey = () => `thread.draft.${S.viewer}.${S.task ? S.task.id : ''}`;
+  function getDraft() { try { return JSON.parse(store.getS(draftKey()) || '{}') || {}; } catch { return {}; } }
+  function putDraft(part, val) { if (!S.task) return; const d = getDraft(); if (val) d[part] = val; else delete d[part]; store.setS(draftKey(), d.rec || d.edit ? JSON.stringify(d) : ''); }
+  function stash() {
+    if (!S.task || S.saving) return;
+    if (S.ui.mode && document.getElementById('f-title') && S.ui.mode === 'edit') readDraft();
+    if (S.ui.rec) keepRec();
+    const r = S.ui.rec ? S.ui : S.ui.recKeep;
+    if (r) putDraft('rec', r.body || r.evidence || r.commit ? { body: r.body || '', evidence: r.evidence || '', commit: r.commit || '', tp: r.tp || '', tt: r.tt || '' } : null);
+    if (S.ui.mode && S.ui.draft && S.ui.base) putDraft('edit', JSON.stringify(S.ui.draft) !== JSON.stringify(shape(S.ui.base)) ? { rev: S.ui.base.rev, draft: S.ui.draft } : null);
+  }
+  function unstash(t) {
+    if (S.ui.rec || S.ui.mode || S.saving) return;
+    const d = getDraft(); if (!d.rec && !d.edit) return;
+    const rec = d.rec ? Object.assign({ rec: true, recHero: false, recBack: 'draft', cv: t.criteria_version, rev: t.rev, seenImpl: t.latest_impl }, d.rec) : null;
+    if (d.edit && d.edit.rev === t.rev) { S.ui = Object.assign(S.ui, { mode: 'edit', base: t, draft: d.edit.draft, recKeep: rec }); return; }
+    if (d.edit) putDraft('edit', null); // 그 사이 업무가 바뀌었으면 옛 수정 내용은 되살리지 않는다
+    if (rec) Object.assign(S.ui, rec);
+  }
+  window.addEventListener('pagehide', stash);
   function keepTyped() { const b = document.getElementById('r-body'); if (b && S.ui.rec) { const v = (id) => { const el = document.getElementById(id); return el ? el.value.trim() : ''; }; S.ui.body = b.value; S.ui.evidence = v('r-evidence'); S.ui.commit = v('r-commit'); S.ui.tp = v('r-tp'); S.ui.tt = v('r-tt'); } }
   // 양식의 선택(종류·결과·인계·대상)을 바꾸면 서버를 다시 읽지 않고 양식만 그 자리에서 다시 그린다. 응답을 기다리는 틈이 없어 치던 글과 초점이 끊기지 않는다.
   function paintRec() { const f = document.getElementById('rec-form'); if (f && S.task) { f.outerHTML = recordForm(S.task); return Promise.resolve(); } return render(); }
@@ -809,19 +831,19 @@
     if (!b || b.tagName === 'SELECT' || b.type === 'radio' || b.type === 'checkbox') return;
     const act = b.dataset.act, v = b.dataset.v;
     if ((S.pending || S.saving) && !['retry', 'check', 'goto', 'stage', 'sect', 'mile', 'req'].includes(act)) { if (S.saving) S.flash = { type: 'busy', title: '저장하는 중입니다', lines: ['저장이 끝난 뒤 다시 눌러 주세요.'] }; paintFlash(); return; }
-    if (act === 'viewer') { S.viewer = v; store.set('thread.viewer', v); S.ui = {}; S.flash = null; document.getElementById('viewer').open = false; if (location.hash && location.hash !== '#home') location.hash = 'home'; else navigate(); }
+    if (act === 'viewer') { stash(); S.viewer = v; store.set('thread.viewer', v); S.ui = {}; S.flash = null; document.getElementById('viewer').open = false; if (location.hash && location.hash !== '#home') location.hash = 'home'; else navigate(); }
     else if (act === 'reset') { await api('POST', 'demo/reset', {}, newKey()); document.getElementById('viewer').open = false; navigate(); }
     else if (act === 'reload') navigate();
     else if (act === 'seen') { try { await api('POST', 'home/seen', { until: S.home.since.until }, newKey()); } catch { /* 다음에 다시 누를 수 있다 */ } render(); }
     else if (act === 'filter') { const was = S.ui.filter; S.ui.filter = v; render().then(() => { const b = document.querySelector(v === 'all' ? (was && was !== 'all' ? `.dc-leg .fbtn[data-v="${was}"]` : '.dc-leg .fbtn') : `.dc-leg .fbtn[aria-pressed="true"]`); if (b) b.focus({ preventScroll: true }); }); } // 다시 그린 뒤에도 초점을 상태 단추에 둔다
     else if (act === 'edit') { startEdit(); S.flash = null; await render(); document.getElementById('f-title').focus(); }
-    else if (act === 'edit-cancel') { S.ui = S.ui.recKeep || {}; render(); }
+    else if (act === 'edit-cancel') { putDraft('edit', null); S.ui = S.ui.recKeep || {}; render(); }
     else if (act === 'complete') { startEdit(); S.ui.draft.status = 'done'; S.ui.mode = 'confirm'; S.flash = null; await render(); window.scrollTo(0, 0); }
     else if (act === 'edit-back') { S.ui.mode = 'edit'; render(); }
     else if (act === 'edit-save') { const { fields } = draftDiff(S.ui.base, S.ui.draft); save({ method: 'PATCH', path: 'tasks/' + S.ui.base.id, body: { rev: S.ui.base.rev, fields } }); }
     else if (act === 'decide') save({ method: 'POST', path: `tasks/${S.task.id}/decision`, body: { option: S.ui.option, rev: S.task.rev } });
     else if (act === 'rec-open') { if (S.ui.mode) return; /* 수정·확인 중에는 기록 양식을 열지 않는다 */ if (S.ui.rec) keepRec(); S.ui.rec = true; S.ui.recHero = v === 'pass'; S.ui.cv = S.task.criteria_version; S.ui.rev = S.task.rev; S.ui.seenImpl = S.task.latest_impl; if (v === 'pass') S.ui.afterAuto = true; if (v === 'pass') S.ui.after = S.task.status !== 'doing' ? 'keep' : S.task.assignee && S.task.assignee.id === S.viewer ? 'review' : S.task.did_work.includes(S.viewer) ? 'work' : 'keep'; await render(); const el = document.getElementById('rec-form'); el.scrollIntoView({ block: 'center' }); document.getElementById('r-body').focus(); }
-    else if (act === 'rec-close') { S.ui = {}; render(); }
+    else if (act === 'rec-close') { putDraft('rec', null); S.ui = {}; render(); }
     else if (act === 'brk') { S.ui.brk = S.ui.brk === v ? null : v; render().then(() => { const el = document.getElementById('brk'); const b = document.querySelector(`.ring-b[data-v="${v}"], .dc-donut[data-v="${v}"]`); if (b) b.focus({ preventScroll: true }); if (el) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }); }
     else if (act === 'goto') { if (!document.getElementById(v) && S.ui.filter && S.ui.filter !== 'all') { S.ui.filter = 'all'; render().then(() => goto(v)); } else goto(v); } // 걸러 보는 중이라 그 중간 목표가 안 보이면 걸러 보기를 풀고 간다
     else if (act === 'stage') { const d = document.getElementById('sgd-' + v); if (d) { d.hidden = !d.hidden; b.setAttribute('aria-expanded', String(!d.hidden)); (S.ui.stages = S.ui.stages || {})[v] = !d.hidden; } }
