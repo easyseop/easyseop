@@ -1104,3 +1104,7 @@ button.dc-donut:hover .d-bg { stroke: var(--rule-strong); }
 
 /* 수정 중에도 쓰던 기록이 남아 있음을 알린다 */
 .rec-kept { font-size: 13px; font-weight: 600; color: var(--thread-ink); }
+
+/* 내가 수정하는 사이 다른 사람이 바꾼 항목 */
+.diff tr.their td.from { background: var(--blocked-tint); }
+.their-tag { display: block; width: fit-content; margin-bottom: 4px; color: var(--blocked); background: var(--blocked-bg); border-radius: 5px; padding: 1px 6px; font-size: 12px; font-weight: 650; }

@@ -171,8 +171,9 @@
       if (latest && S.ui.mode && S.ui.base) {
         // 그 사이 다른 사람이 바꿨다. 내가 손대지 않은 항목은 최신 값을 따르고, 내가 고친 항목만 다시 비교한다.
         const was = shape(S.ui.base), now = shape(latest);
-        Object.keys(was).forEach((k) => { if (JSON.stringify(S.ui.draft[k]) === JSON.stringify(was[k])) S.ui.draft[k] = now[k]; });
-        S.ui.base = latest; S.ui.mode = 'confirm';
+        const theirs = Object.assign({}, S.ui.theirs);
+        Object.keys(was).forEach((k) => { if (JSON.stringify(S.ui.draft[k]) === JSON.stringify(was[k])) S.ui.draft[k] = now[k]; else if (JSON.stringify(was[k]) !== JSON.stringify(now[k])) theirs[k] = true; });
+        S.ui.theirs = theirs; S.ui.base = latest; S.ui.mode = 'confirm';
         S.flash = { type: 'err', title: '다른 사람이 먼저 이 업무를 바꿨습니다', lines: ['저장되지 않았습니다. 아래 표는 최신 내용과 내 수정을 다시 비교한 것입니다. 확인한 뒤 저장해 주세요.'] };
       } else if (latest && S.ui.rec) {
         const cvChanged = S.ui.cv !== latest.criteria_version, implChanged = (S.ui.seenImpl || null) !== latest.latest_impl;
@@ -414,7 +415,7 @@
     const d = S.ui.draft;
     return `<section class="panel edit" aria-labelledby="ed-h"><h2 id="ed-h">업무 수정</h2>
       <form id="edit-form" class="form">
-        ${S.ui.editBack ? `<p class="note wide" role="status">저장하지 않은 수정 내용을 다시 열었습니다. ${S.ui.editBack === 'stale' ? '그 사이 이 업무가 변경되어, 내가 고친 항목만 최신 내용 위에 다시 적용했습니다. "변경 내용 확인"에서 확인해 주세요.' : '이어서 고치거나 "수정 취소"로 닫을 수 있습니다.'}</p>` : ''}
+        ${S.ui.editBack ? `<p class="note wide" role="status">저장하지 않은 수정 내용을 다시 열었습니다. ${S.ui.editBack === 'stale' ? `내가 고치던 항목 중 <b>${Object.keys(S.ui.theirs || {}).map((k) => EDIT_LBL[k] || k).join(', ')}</b> 항목은 그 사이 다른 사람이 변경했습니다. "변경 내용 확인"에서 최신 값과 비교한 뒤 저장해 주세요.` : '이어서 고치거나 "수정 취소"로 닫을 수 있습니다.'}</p>` : ''}
         <label class="wide">제목 <small>(필수)</small><input id="f-title" name="title" value="${esc(d.title)}" maxlength="200" required></label>
         <label>상태<select id="f-status" name="status">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${d.status === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
         <label>다음 조치 담당자 <small>(변경 시 업무 담당자도 함께 변경)</small><select id="f-owner" name="next_owner_id"><option value="">정해지지 않음</option>${t.members.map((u) => `<option value="${u.id}" ${d.next_owner_id === u.id ? 'selected' : ''}>${esc(u.name)} · ${esc(u.team)}</option>`).join('')}</select></label>
@@ -437,8 +438,9 @@
     });
     return { rows, fields, name };
   }
+  const EDIT_LBL = { title: '제목', status: '상태', next_owner_id: '다음 조치 담당자', blocked_reason: '사유', next_action: '다음 조치', current_state: '진행 상황', done_criteria: '완료 조건' };
   function confirmPanel(t) {
-    const d = S.ui.draft, { rows, name } = draftDiff(S.ui.base, d);
+    const d = S.ui.draft, { rows, name } = draftDiff(S.ui.base, d), th = S.ui.theirs || {};
     const notes = [];
     if (rows.some((r) => r.k === 'done_criteria') && t.track === 'build') notes.push('구현 단계도 현행 기준에서는 미실시로 표시됩니다. 바뀐 조건을 반영한 뒤 구현 완료를 다시 보고해야 합니다.');
     if (rows.some((r) => r.k === 'done_criteria')) notes.push('완료 조건이 바뀌어 지금까지의 검증 결과는 종전 기준으로 남습니다. 새 조건으로 다시 검증해야 합니다.');
@@ -459,7 +461,8 @@
     if (sysNext && notes.some((n) => n.includes('효력을 잃으며'))) notes.push(`다음 조치는 ‘${fst.label}${eul(fst.label)} 다시 요청한다’로 변경됩니다.`);
     return `<section class="panel confirm" aria-labelledby="cf-h"><h2 id="cf-h">저장 시 변경 내용</h2>
       ${rows.length ? `<div class="scroll-x"><table class="diff"><thead><tr><th>항목</th><th>현재</th><th>저장 후</th></tr></thead><tbody>
-        ${rows.map((r) => `<tr><th>${esc(r.label)}</th><td class="from">${esc(r.from)}</td><td class="to">${esc(r.to)}</td></tr>`).join('')}</tbody></table></div>
+        ${rows.map((r) => `<tr${th[r.k] ? ' class="their"' : ''}><th>${esc(r.label)}</th><td class="from">${th[r.k] ? '<small class="their-tag">그 사이 다른 사람이 변경</small>' : ''}${esc(r.from)}</td><td class="to">${esc(r.to)}</td></tr>`).join('')}</tbody></table></div>
+        ${rows.some((r) => th[r.k]) ? '<p class="note err" role="alert">표시된 항목은 내가 수정하는 사이 다른 사람이 변경했습니다. 저장하면 그 값이 내 수정으로 바뀝니다. 유지하려면 "수정 계속"에서 그 항목을 되돌려 주세요.</p>' : ''}
         ${notes.length ? `<div class="note will ${notes.some((n) => /효력을 잃|종전 기준|미실시|실패 결과가 있습니다|다른 코드 변경 번호/.test(n)) ? 'warn' : ''}"><b>${icon('changes')}저장 시</b><ul>${notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul></div>` : ''}` : '<p class="muted">바뀐 항목이 없습니다.</p>'}
       ${noPass ? `<p class="note err" role="alert">${!t.may_complete ? `완료 처리는 업무 담당자와 프로젝트 책임자(${esc(nameP(t.project_owner))})만 할 수 있습니다.` : `${fst.state !== 'pass' ? `현행 기준 ${esc(fst.label)}${iga(fst.label)} ‘${esc(fst.text)}’ 상태여서` : t.decision_open ? '결정 대기 중이어서' : t.failing.length ? `${esc(t.failing.join(', '))} 상태여서` : '현행 기준의 구현 완료 보고가 없어'} 완료 처리할 수 없습니다.`}</p>` : ''}
       <div class="form-act"><button class="btn primary" data-act="edit-save" ${rows.length && !noPass ? '' : 'disabled'}>저장</button><button class="btn ghost" data-act="edit-back">수정 계속</button></div></section>`;
@@ -548,6 +551,7 @@
     // 생략 가능한 재확인 근거(코드 변경 번호, 시험 건수)는 접어 둔다. 값이 들어 있으면 펼친 채로 둔다.
     return `<form id="rec-form" class="form rec-form">
       ${S.ui.recBack ? `<p class="note wide" role="status">이 업무에서 작성하던 기록입니다. 선택한 항목을 확인한 뒤 저장해 주세요.</p>` : ''}
+      ${S.ui.kind && S.ui.kind !== k ? `<p class="note err wide" role="alert">처음 선택한 종류 ‘${esc(S.ui.kind === 'impl' ? '구현 완료 보고' : (t.stages.find((x) => x.key === S.ui.kind) || {}).label || '')}’${S.ui.kind === 'impl' ? '는' : '은'} 지금은 선택할 수 없어 ‘${esc((kinds.find((x) => x[0] === k) || [])[1] || '메모')}’${ro((kinds.find((x) => x[0] === k) || [])[1] || '메모')} 바뀌었습니다. 그 사이 담당자나 업무 상태가 달라졌습니다. 그대로 저장하면 ‘${esc((kinds.find((x) => x[0] === k) || [])[1] || '메모')}’${ro((kinds.find((x) => x[0] === k) || [])[1] || '메모')} 남습니다.</p>` : ''}
       <label ${kinds.length > 1 ? '' : 'hidden'}>종류<select id="r-kind" name="kind" data-act="rec-kind">${kinds.map(([v, l]) => `<option value="${v}" ${k === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>${k === 'impl' ? `<small class="hint">${fs0 && ['fail', 'redo'].includes(fs0.state) ? '수정 없이 검증만 다시 요청할 때는 종류를 ‘메모’로 선택해 주세요.' : '아직 구현 중이어서 메모만 남길 때는 종류를 ‘메모’로 선택해 주세요.'}</small>` : k === 'note' && later && built ? `<small class="hint">코드를 고쳤다면 ‘구현 완료 보고’로 선택해 주세요. 이 경우 ${esc(f3.label)}도 다시 받아야 합니다.</small>` : ''}</label>
       <fieldset class="verdict" ${needs ? '' : 'hidden'}><legend>결과</legend>
         <label class="radio"><input type="radio" name="outcome" id="r-pass" value="pass" ${oc === 'pass' ? 'checked' : ''} data-act="rec-outcome">${outWord(t, k, 'pass')}</label>
@@ -824,8 +828,8 @@
     if (d.edit && d.edit.rev === t.rev) { S.ui = Object.assign(S.ui, { mode: 'edit', base: t, draft: d.edit.draft, recKeep: rec, editBack: true }); return; }
     if (d.edit && d.edit.base) { // 그 사이 업무가 바뀌었다. 옛 내용으로 덮어쓰지 않도록, 내가 고친 항목만 최신 내용 위에 다시 얹는다.
       const now = shape(t), mine = Object.keys(now).filter((k) => JSON.stringify(d.edit.draft[k]) !== JSON.stringify(d.edit.base[k]));
-      mine.forEach((k) => { now[k] = d.edit.draft[k]; });
-      S.ui = Object.assign(S.ui, { mode: 'edit', base: t, draft: now, recKeep: rec, editBack: 'stale' }); return;
+      const theirs = {}; mine.forEach((k) => { if (JSON.stringify(d.edit.base[k]) !== JSON.stringify(now[k])) theirs[k] = true; now[k] = d.edit.draft[k]; });
+      S.ui = Object.assign(S.ui, { mode: 'edit', base: t, draft: now, recKeep: rec, editBack: Object.keys(theirs).length ? 'stale' : true, theirs }); return;
     }
     if (d.edit) putDraft('edit', null);
     if (rec) Object.assign(S.ui, rec);
