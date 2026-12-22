@@ -187,6 +187,7 @@
           const was = S.task.rev;
           await render();
           if (S.task && S.task.rev !== was) { S.flash.lines.push('그 사이 다른 사람이 이 업무를 변경해 화면을 최신 내용으로 바꿨습니다. 입력한 내용은 그대로 있습니다.'); paintFlash(); }
+          if (S.ui.rec && S.task) S.ui.rev = S.task.rev; // 최신 화면을 보여 줬으니 다음 저장은 그 기준으로 보낸다. 완료 조건·구현 기준은 그대로 둔다.
           window.scrollTo(0, 0);
           return;
         }
@@ -403,8 +404,8 @@
         <p class="goal-line"><span>목표</span>${esc(p.goal)}</p></div></header>
       ${mapOpen}${headline}${map0}${brkPanel}${sinceLine}</section>
       <div class="filters"><span class="lv-name">요구사항</span>
-        ${f !== 'all' ? `<span class="f-now">${STATUS[f]} 상태만 표시 <button class="link" data-act="filter" data-v="all">전체 보기</button></span>` : `<span class="f-now">전체 ${all.length}개</span>`}
         <div class="dc-leg" role="group" aria-label="상태별 조회">${counts.map(([k, n]) => `<button class="fbtn ${f === k ? 'on' : ''} ${n ? '' : 'zero'}" aria-pressed="${f === k}" data-act="filter" data-v="${f === k ? 'all' : k}"><i class="ds-${k}"></i>${STATUS[k]}<b>${n}</b></button>`).join('')}</div>
+        ${f !== 'all' ? `<span class="f-now">${STATUS[f]} 상태만 표시 <button class="link" data-act="filter" data-v="all">전체 보기</button></span>` : `<span class="f-now">전체 ${all.length}개</span>`}
         <details class="rs-help"><summary>검증 단계 범례</summary><span class="rs-key">${['pass', 'part', 'fail', 'redo', 'none', 'na'].map((k) => `<span class="rs-ex"><i class="rs-d rs-${k}"></i>${SG_WORD[k]}</span>`).join('')}<span class="rs-order">칸 순서: 구현 → 제3자 기능 검증 → 실사용자 검증 → 운영 배포</span></span></details></div>
       <div class="spine">${miles}</div>
       ${f !== 'all' && !all.some(show) ? `<div class="empty"><b>${STATUS[f]} 상태인 요구사항이 없습니다</b><p><button class="btn" data-act="filter" data-v="all">전체 보기</button></p></div>` : ''}
@@ -526,6 +527,9 @@
     const okFor = (u) => (later ? u.kind !== 'ai' : !t.did_work.includes(u.id));
     const canReview = others.some(okFor);
     if (after === 'review' && (needs || !canReview)) after = 'keep';
+    // 요청하려던 검증 단계가 그 사이 달라졌으면(예: 제3자 기능 검증이 통과돼 실사용자 검증 차례가 됨) 말없이 다른 단계로 바꿔 보내지 않는다.
+    if (after === 'review' && S.ui.rk0 && S.ui.rk0 !== reviewKey) { S.ui.rkLost = S.ui.rk0; S.ui.rk0 = null; S.ui.after = 'keep'; S.ui.to = ''; S.ui.act = null; after = 'keep'; }
+    if (after === 'review' && !S.ui.rk0) S.ui.rk0 = reviewKey;
     S.ui.reviewKey = reviewKey;
     const will = [];
     const ow = k === 'impl' ? '구현 완료' : stage ? outWord(t, k, oc) : '';
@@ -556,6 +560,7 @@
     // 생략 가능한 재확인 근거(코드 변경 번호, 시험 건수)는 접어 둔다. 값이 들어 있으면 펼친 채로 둔다.
     return `<form id="rec-form" class="form rec-form">
       ${S.ui.recBack ? `<p class="note wide" role="status">이 업무에서 작성하던 기록입니다. 선택한 항목을 확인한 뒤 저장해 주세요.</p>` : ''}
+      ${S.ui.rkLost ? `<p class="note err wide" role="alert">처음 선택한 ‘${esc((t.stages.find((x) => x.key === S.ui.rkLost) || {}).label || '검증')} 요청’은 그 사이 검증 단계가 달라져 그대로 보낼 수 없습니다. 인계를 ‘인계하지 않음’으로 바꿨습니다. 필요하면 아래에서 다시 선택해 주세요.</p>` : ''}
       ${S.ui.kind && S.ui.kind !== k ? `<p class="note err wide" role="alert">처음 선택한 종류 ‘${esc(S.ui.kind === 'impl' ? '구현 완료 보고' : (t.stages.find((x) => x.key === S.ui.kind) || {}).label || '')}’${S.ui.kind === 'impl' ? '는' : '은'} 지금은 선택할 수 없어 ‘${esc((kinds.find((x) => x[0] === k) || [])[1] || '메모')}’${ro((kinds.find((x) => x[0] === k) || [])[1] || '메모')} 바뀌었습니다. 그 사이 담당자나 업무 상태가 달라졌습니다. 그대로 저장하면 ‘${esc((kinds.find((x) => x[0] === k) || [])[1] || '메모')}’${ro((kinds.find((x) => x[0] === k) || [])[1] || '메모')} 남습니다.</p>` : ''}
       <label ${kinds.length > 1 ? '' : 'hidden'}>종류<select id="r-kind" name="kind" data-act="rec-kind">${kinds.map(([v, l]) => `<option value="${v}" ${k === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>${k === 'impl' ? `<small class="hint">${fs0 && ['fail', 'redo'].includes(fs0.state) ? '수정 없이 검증만 다시 요청할 때는 종류를 ‘메모’로 선택해 주세요.' : '아직 구현 중이어서 메모만 남길 때는 종류를 ‘메모’로 선택해 주세요.'}</small>` : k === 'note' && later && built ? `<small class="hint">코드를 고쳤다면 ‘구현 완료 보고’로 선택해 주세요. 이 경우 ${esc(f3.label)}도 다시 받아야 합니다.</small>` : ''}</label>
       <fieldset class="verdict" ${needs ? '' : 'hidden'}><legend>결과</legend>
@@ -812,7 +817,7 @@
   function markPend(op) { const m = /^tasks\/[^/]+(?:\/(.+))?$/.exec(op.path || ''); S.lastPart = m ? (m[1] === 'records' ? 'rec' : 'edit') : ''; store.setS('thread.pendingDraft', m && S.task ? JSON.stringify({ k: draftKey(), part: S.lastPart }) : ''); }
   function clearPendDraft() { try { const m = JSON.parse(store.getS('thread.pendingDraft') || 'null'); if (m) { S.lastPart = m.part; putDraftAt(m.k, m.part, null); } } catch { /* 없어도 동작한다 */ } store.setS('thread.pendingDraft', ''); }
   // 쓰던 기록은 글뿐 아니라 고른 종류·결과·인계·대상·요청 내용, 글을 쓰기 시작할 때 본 기준까지 그대로 보관한다. 돌아온 양식은 떠나지 않은 것과 같다.
-  const REC_KEYS = ['recHero', 'kind', 'outcome', 'after', 'afterAuto', 'to', 'act', 'reviewKey', 'body', 'evidence', 'commit', 'tp', 'tt', 'cv', 'rev', 'seenImpl'];
+  const REC_KEYS = ['recHero', 'kind', 'outcome', 'after', 'afterAuto', 'to', 'act', 'reviewKey', 'rk0', 'rkLost', 'body', 'evidence', 'commit', 'tp', 'tt', 'cv', 'rev', 'seenImpl'];
   function pickRec(r) { if (!r || !(r.body || r.evidence || r.commit || r.outcome || r.act)) return null; const o = { seen: true }; REC_KEYS.forEach((k) => { if (r[k] !== undefined) o[k] = r[k]; }); return o; }
   function stash() {
     if (!S.task) return;
@@ -842,7 +847,7 @@
   }
   window.addEventListener('pagehide', stash);
   // 양식이 처음 보여 준 종류·인계는 그때부터 내가 쓰던 선택이다. 업무 상태가 바뀌어도 기본값을 새로 잡아 바꾸지 않는다.
-  function pinRec() { if (!S.ui.rec) return; const k = document.getElementById('r-kind'), a = document.querySelector('#rec-form input[name="after"]:checked'); if (!S.ui.kind) S.ui.kind = k ? k.value : 'note'; if (!S.ui.after) S.ui.after = a ? a.value : 'keep'; }
+  function pinRec() { if (!S.ui.rec) return; const k = document.getElementById('r-kind'), a = document.querySelector('#rec-form input[name="after"]:checked'); if (!S.ui.kind) S.ui.kind = k ? k.value : 'note'; if (!S.ui.after) S.ui.after = a ? a.value : 'keep'; S.ui.afterAuto = false; /* 처음 보여 준 기본값은 이제 내 선택이다. 뒤에 상태가 달라져도 말없이 바꾸지 않는다. */ }
   function keepTyped() { const b = document.getElementById('r-body'); if (b && S.ui.rec) { const v = (id) => { const el = document.getElementById(id); return el ? el.value.trim() : ''; }; S.ui.body = b.value; S.ui.evidence = v('r-evidence'); S.ui.commit = v('r-commit'); S.ui.tp = v('r-tp'); S.ui.tt = v('r-tt'); } }
   // 양식의 선택(종류·결과·인계·대상)을 바꾸면 서버를 다시 읽지 않고 양식만 그 자리에서 다시 그린다. 응답을 기다리는 틈이 없어 치던 글과 초점이 끊기지 않는다.
   function paintRec() { const f = document.getElementById('rec-form'); if (f && S.task) { f.outerHTML = recordForm(S.task); return Promise.resolve(); } return render(); }
@@ -894,12 +899,12 @@
     const act = e.target.dataset.act;
     if ((S.pending || S.saving) && act) { paintFlash(); return; }
     if (act === 'pick') { S.ui.option = e.target.value; render().then(() => { const el = document.getElementById('opt-' + S.ui.option); if (el) el.focus({ preventScroll: true }); const w = document.getElementById('will'); if (w) w.scrollIntoView({ block: 'nearest' }); }); }
-    else if (act === 'rec-kind') { keepRec(); if (S.ui.act && /(결과를 (검증|검수)하고 (검증|검수) 결과를 기록한다|다시 확인하고 결과를 기록한다|다시 배포하고 결과를 기록한다|수행하고 결과를 기록한다)$/.test(S.ui.act)) S.ui.act = null; /* 손대지 않은 기본 요청 문구는 종류에 맞게 다시 채운다 */ S.ui.kind = e.target.value; S.ui.outcome = ''; if (e.target.value === 'impl' && (!S.ui.after || S.ui.after === 'keep')) { S.ui.after = 'review'; S.ui.to = ''; S.ui.act = null; } else if (!['note', 'impl'].includes(e.target.value) && S.ui.after === 'review') { S.ui.after = 'keep'; S.ui.to = ''; S.ui.act = null; } paintRec().then(() => document.getElementById('r-kind').focus()); }
+    else if (act === 'rec-kind') { keepRec(); S.ui.rk0 = null; S.ui.rkLost = null; if (S.ui.act && /(결과를 (검증|검수)하고 (검증|검수) 결과를 기록한다|다시 확인하고 결과를 기록한다|다시 배포하고 결과를 기록한다|수행하고 결과를 기록한다)$/.test(S.ui.act)) S.ui.act = null; /* 손대지 않은 기본 요청 문구는 종류에 맞게 다시 채운다 */ S.ui.kind = e.target.value; S.ui.outcome = ''; if (e.target.value === 'impl' && (!S.ui.after || S.ui.after === 'keep')) { S.ui.after = 'review'; S.ui.to = ''; S.ui.act = null; } else if (!['note', 'impl'].includes(e.target.value) && S.ui.after === 'review') { S.ui.after = 'keep'; S.ui.to = ''; S.ui.act = null; } paintRec().then(() => document.getElementById('r-kind').focus()); }
     else if (act === 'rec-outcome') { const fid = e.target.id; keepRec(); S.ui.outcome = e.target.value; paintRec().then(() => { const el = document.getElementById(fid); if (el) el.focus({ preventScroll: true }); }); }
     else if (act === 'drop') S.dropNext = e.target.checked;
     else if (e.target.id === 'f-status') { document.getElementById('f-reason-wrap').hidden = !['blocked', 'hold'].includes(e.target.value); document.getElementById('f-reason-l').textContent = e.target.value === 'hold' ? '보류 사유' : '막힘 사유'; }
     else if (act === 'rec-to') { keepRec(); paintRec().then(() => { const el = document.getElementById('r-to'); if (el) el.focus(); }); }
-    else if (act === 'rec-after') { const fid = e.target.id; keepRec(); S.ui.after = e.target.value; S.ui.afterAuto = false; S.ui.act = null; S.ui.to = ''; paintRec().then(() => { const el = document.getElementById(fid); if (el) el.focus({ preventScroll: true }); }); }
+    else if (act === 'rec-after') { const fid = e.target.id; keepRec(); S.ui.after = e.target.value; S.ui.afterAuto = false; S.ui.rk0 = null; S.ui.rkLost = null; S.ui.act = null; S.ui.to = ''; paintRec().then(() => { const el = document.getElementById(fid); if (el) el.focus({ preventScroll: true }); }); }
   });
   document.addEventListener('toggle', (e) => { if (e.target.id === 'r-proof') S.ui.proofOpen = e.target.open; }, true);
   document.addEventListener('submit', (e) => {
