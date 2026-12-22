@@ -491,7 +491,7 @@
     if (!S.ui.kind && t.review_stage && t.review_stage !== 'func' && t.next_owner && t.next_owner.id === S.viewer && kinds.some((x) => x[0] === t.review_stage)) { S.ui.kind = t.review_stage; S.ui.after = 'keep'; }
     if (reviewer && !S.ui.kind) { S.ui.kind = 'func'; S.ui.after = 'keep'; }
     const fs0 = t.stages.find((x) => x.key === 'func');
-    if (!S.ui.kind && built && t.track === 'build' && t.status !== 'done' && fs0 && fs0.state === 'fail' && !fs0.requested_to) { S.ui.kind = 'impl'; S.ui.after = 'review'; }
+    if (!S.ui.kind && built && kinds.some((x) => x[0] === 'impl') && t.track === 'build' && t.status !== 'done' && fs0 && fs0.state === 'fail' && !fs0.requested_to) { S.ui.kind = 'impl'; S.ui.after = 'review'; }
     const im0 = t.stages.find((x) => x.key === 'impl');
     // 진행 중인 만드는 업무의 담당자가 주 버튼으로 결과를 남길 때, 현행 기준의 구현 완료 보고가 아직 없으면 그것이 기본값이다. 시작 전·막힘·보류는 메모가 기본이다.
     if (!S.ui.kind && S.ui.recHero && t.track === 'build' && t.status === 'doing' && !t.decision_open && t.assignee && t.assignee.id === S.viewer && im0 && im0.state !== 'pass' && fs0 && !fs0.requested_to && t.next_owner && t.next_owner.id === S.viewer) { S.ui.kind = 'impl'; S.ui.after = 'review'; }
@@ -653,7 +653,7 @@
     const body = `${verify}
       <div class="task-grid">
         ${sect('spec', '업무 내용', specSum, '', specBody, openOf('spec', false))}
-        ${sect('records', `기록 <span class="num">${t.records.length}</span>`, recSum, S.ui.rec ? '' : '<button class="btn sm" data-act="rec-open">기록 작성</button>', recBody, openOf('records', !!(S.ui.rec && !S.ui.recHero)) || !!(S.ui.rec && !S.ui.recHero))}
+        ${sect('records', `기록 <span class="num">${t.records.length}</span>`, recSum, S.ui.rec || editing || confirming ? '' : '<button class="btn sm" data-act="rec-open">기록 작성</button>', recBody, openOf('records', !!(S.ui.rec && !S.ui.recHero)) || !!(S.ui.rec && !S.ui.recHero))}
       </div>`;
     const lead = editing ? editForm(t) : confirming ? confirmPanel(t)
       : (t.decision_open ? '' : (['blocked', 'hold'].includes(t.status) ? issueList + hero : hero + issueList)) + (S.ui.rec && S.ui.recHero ? `<section class="panel rec-panel" id="rec-here"><h2>결과 기록 및 인계</h2>${recordForm(t)}</section>` : '') + (t.decision ? decisionPanel(t) : '') + (t.decision_open ? issueList : '');
@@ -819,7 +819,7 @@
     else if (act === 'edit-back') { S.ui.mode = 'edit'; render(); }
     else if (act === 'edit-save') { const { fields } = draftDiff(S.ui.base, S.ui.draft); save({ method: 'PATCH', path: 'tasks/' + S.ui.base.id, body: { rev: S.ui.base.rev, fields } }); }
     else if (act === 'decide') save({ method: 'POST', path: `tasks/${S.task.id}/decision`, body: { option: S.ui.option, rev: S.task.rev } });
-    else if (act === 'rec-open') { S.ui.rec = true; S.ui.recHero = v === 'pass'; S.ui.cv = S.task.criteria_version; S.ui.rev = S.task.rev; S.ui.seenImpl = S.task.latest_impl; if (v === 'pass') S.ui.afterAuto = true; if (v === 'pass') S.ui.after = S.task.status !== 'doing' ? 'keep' : S.task.assignee && S.task.assignee.id === S.viewer ? 'review' : S.task.did_work.includes(S.viewer) ? 'work' : 'keep'; await render(); const el = document.getElementById('rec-form'); el.scrollIntoView({ block: 'center' }); document.getElementById('r-body').focus(); }
+    else if (act === 'rec-open') { if (S.ui.mode) return; /* 수정·확인 중에는 기록 양식을 열지 않는다 */ if (S.ui.rec) keepRec(); S.ui.rec = true; S.ui.recHero = v === 'pass'; S.ui.cv = S.task.criteria_version; S.ui.rev = S.task.rev; S.ui.seenImpl = S.task.latest_impl; if (v === 'pass') S.ui.afterAuto = true; if (v === 'pass') S.ui.after = S.task.status !== 'doing' ? 'keep' : S.task.assignee && S.task.assignee.id === S.viewer ? 'review' : S.task.did_work.includes(S.viewer) ? 'work' : 'keep'; await render(); const el = document.getElementById('rec-form'); el.scrollIntoView({ block: 'center' }); document.getElementById('r-body').focus(); }
     else if (act === 'rec-close') { S.ui = {}; render(); }
     else if (act === 'brk') { S.ui.brk = S.ui.brk === v ? null : v; render().then(() => { const el = document.getElementById('brk'); const b = document.querySelector(`.ring-b[data-v="${v}"], .dc-donut[data-v="${v}"]`); if (b) b.focus({ preventScroll: true }); if (el) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }); }
     else if (act === 'goto') { if (!document.getElementById(v) && S.ui.filter && S.ui.filter !== 'all') { S.ui.filter = 'all'; render().then(() => goto(v)); } else goto(v); } // 걸러 보는 중이라 그 중간 목표가 안 보이면 걸러 보기를 풀고 간다
@@ -856,7 +856,8 @@
     }
     else if (e.target.id === 'rec-form') {
       keepRec();
-      const t = S.task, k = t.stages.some((x) => x.key === S.ui.kind) ? S.ui.kind : 'note', stage = k !== 'note';
+      const kEl = document.getElementById('r-kind'), kv = kEl ? kEl.value : 'note'; // 화면에 보이는 종류만 보낸다
+      const t = S.task, k = t.stages.some((x) => x.key === kv) ? kv : 'note', stage = k !== 'note';
       const num = (x) => (x === '' || x == null ? null : Number(x));
       if (stage && k !== 'impl' && !S.ui.outcome) { S.flash = { type: 'err', title: '결과를 선택해 주세요', lines: ['통과 여부를 고른 뒤 저장할 수 있습니다.'] }; paintFlash(); return; }
       const body = { kind: k, outcome: stage && k !== 'impl' ? S.ui.outcome : null, body: S.ui.body, evidence: S.ui.evidence, criteria_version: S.ui.cv, seen_impl: S.ui.seenImpl || null };
