@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thread · 프로젝트 현황 보고</title>
+<link rel="stylesheet" href="project.css">
+</head>
+<body>
+<a class="skip" href="#doc">본문으로 건너뛰기</a>
+<header class="bar">
+  <span class="bar__brand">Thread</span>
+  <nav class="bar__projects" id="projects" aria-label="프로젝트"></nav>
+  <div class="bar__tools">
+    <label class="find">
+      <span class="sr">요구사항 찾기</span>
+      <input id="find" type="search" placeholder="요구사항 찾기" autocomplete="off" spellcheck="false">
+      <kbd aria-hidden="true">/</kbd>
+    </label>
+    <label class="viewer">
+      <span class="viewer__label">보는 사람</span>
+      <select id="viewer"></select>
+    </label>
+  </div>
+</header>
+<main class="doc" id="doc" tabindex="-1"></main>
+<script src="core.js"></script>
+<script src="sample.js"></script>
+<script src="project.js"></script>
+</body>
+</html>
