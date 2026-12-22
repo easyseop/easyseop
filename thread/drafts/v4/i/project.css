@@ -1,0 +1,196 @@
+/* 색의 뜻은 넷뿐이다. 연보라 = 거쳐 온 단계, 노랑 = 내가 처리할 업무, 산호 = 문제, 흰 글자 = 그 밖 */
+:root{
+  --ground:#2a1a66;
+  --bar:#1b1046;
+  --lane:#322178;
+  --lane-now:#3b2c90;
+  --gate:#5847b0;
+  --track:#9688e0;
+  --proven:#c3b5ff;
+  --mine:#ffd02e;
+  --trouble:#ff8f7e;
+  --ink:#1b1046;
+  --text:#f6f3ff;
+  --text-2:#cfc6f5;
+  --field:#1f1352;
+  --sheet:#f6f3ff;
+  --sheet-2:#e6dfff;
+  --sheet-text-2:#54488a;
+  --sheet-trouble:#a82a17;
+  --s1:.8125rem; --s2:.9375rem; --s3:1.125rem; --s4:1.5rem; --s5:2rem;
+  --ease:cubic-bezier(.16,1,.3,1);
+  --cols:88px minmax(0,.9fr) minmax(0,1.15fr) minmax(0,.95fr) minmax(0,.95fr) minmax(0,1.55fr);
+}
+*{box-sizing:border-box}
+html{background:var(--ground);scrollbar-color:var(--track) var(--bar);color-scheme:dark}
+body{margin:0;color:var(--text);font:400 var(--s2)/1.5 Pretendard,"Pretendard Variable","Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",Inter,system-ui,sans-serif;word-break:keep-all;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;caret-color:var(--mine)}
+::selection{background:var(--mine);color:var(--ink)}
+h1,h2,h3,p,ul,dl,dd{margin:0;padding:0}
+ul{list-style:none}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+a{color:inherit}
+:focus-visible{outline:3px solid var(--mine);outline-offset:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* 틀 */
+.bar{display:flex;align-items:center;gap:24px;min-height:52px;padding:0 24px;background:var(--bar)}
+.brand{font-size:var(--s3);font-weight:800;text-decoration:none}
+#tabs{display:flex;flex-wrap:wrap;gap:4px;flex:1;min-width:0}
+#tabs a{padding:8px 12px;border-radius:8px;text-decoration:none;color:var(--text-2);transition:background .15s,color .15s}
+#tabs a:hover{color:var(--text);background:var(--ground)}
+#tabs a[aria-current]{background:var(--text);color:var(--ink);font-weight:700}
+.viewer{display:flex;align-items:center;gap:8px;font-size:var(--s1);color:var(--text-2);white-space:nowrap}
+.viewer select{height:32px;padding:0 8px;border:1px solid var(--gate);border-radius:8px;background:var(--bar);color:var(--text)}
+
+main{padding:20px 24px 12px;max-width:1720px;margin:auto}
+.head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px 24px;margin-bottom:8px}
+.head>div:first-child{flex:1 1 560px;min-width:0}
+h1{font-size:var(--s4);line-height:1.3;font-weight:800;letter-spacing:-.02em}
+.goal{color:var(--text-2);max-width:80ch;margin-top:4px;text-wrap:balance}
+
+/* 버튼은 한 가지 모양 */
+.btn{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 12px;border:0;border-radius:8px;background:var(--lane-now);color:var(--text);font-weight:700;text-decoration:none;white-space:nowrap;transition:background .15s,color .15s,transform .15s}
+.btn:hover{background:var(--gate)}
+.btn:active{transform:translateY(1px)}
+.btn[aria-pressed=true]{background:var(--text);color:var(--ink)}
+.btn.mine{background:var(--mine);color:var(--ink)}
+.btn.mine:hover{background:var(--text)}
+.btn svg{width:16px;height:16px}
+.tools{display:flex;flex-wrap:wrap;gap:8px}
+.find{height:40px;width:156px;padding:0 12px;border:1px solid var(--track);border-radius:8px;background:var(--field);color:var(--text)}
+.find::placeholder{color:var(--text-2);opacity:1}
+
+/* 흐름판 */
+.stages{position:sticky;top:0;z-index:5;display:grid;grid-template-columns:var(--cols);background:var(--ground);padding:4px 0 8px}
+.stage{display:flex;flex-direction:column;justify-content:flex-end;gap:0;text-align:left;min-width:0;padding:8px;border:0;border-radius:8px;background:none;transition:background .15s}
+.stage:hover{background:var(--lane-now)}
+.stage[aria-pressed=true]{background:var(--text);color:var(--ink)}
+.stage[aria-pressed=true] *{color:inherit}
+.stage b{font-size:var(--s2);line-height:1.3;font-weight:700}
+.stage span{font-size:var(--s1);color:var(--text-2);line-height:1.4}
+.stage em{font-style:normal;font-size:var(--s4);font-weight:800;line-height:1.25}
+.stage.zero em{color:var(--text-2);font-weight:400}
+.stage.end em{font-size:var(--s5);line-height:1.1}
+.stage.end em small{font-size:var(--s3);font-weight:700}
+.lane{position:relative;background:var(--lane);border-radius:12px;margin-bottom:8px;padding-bottom:8px}
+.lane.current{background:var(--lane-now)}
+.lane>h2{position:relative;z-index:1;display:flex;align-items:baseline;gap:12px;padding:8px 16px 0 12px;font-size:var(--s2);line-height:1.4;font-weight:700}
+.lane>h2 span{font-weight:400;font-size:var(--s1);color:var(--text-2);white-space:nowrap}
+.lane>h2 strong{font-weight:700;font-size:var(--s1);color:var(--text-2);white-space:nowrap}
+.lane.current>h2 strong{color:var(--ink);background:var(--text);padding:2px 8px;border-radius:4px}
+.lane>ul{position:relative;margin-top:4px}
+.gates{position:absolute;inset:0;pointer-events:none}
+.gates i{position:absolute;top:0;bottom:0;width:1px;background:var(--gate)}
+.gates i.line{width:3px;margin-left:-1px}
+
+.req{position:relative}
+.req.shut .rail{height:20px}
+.req.shut .load,.req.shut .tile .name{visibility:hidden}
+.req.shut .tile{overflow:hidden}
+.rail{position:relative;height:var(--h);transition:height .3s var(--ease)}
+.rail>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.rail:hover .t,.req.open .t{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:4px}
+.rail:hover .car.wait,.rail:hover .car.claim{border-color:var(--mine)}
+.load{position:absolute;display:flex;align-items:center;gap:12px;pointer-events:none}
+.cars{display:flex;gap:4px;flex:none}
+.car{display:flex;align-items:center;height:32px;padding:0 12px;border-radius:8px;font-weight:700;white-space:nowrap}
+.siding .car{height:40px;font-size:var(--s3)}
+.car.go{background:var(--text);color:var(--ink)}
+.car.claim{background:var(--lane);border:2px solid var(--text)}
+.car.wait{background:var(--lane);border:2px dashed var(--track);color:var(--text-2)}
+.current .car.claim,.current .car.wait{background:var(--lane-now)}
+.car.trouble{background:var(--trouble);color:var(--ink)}
+.car.mine{background:var(--mine);color:var(--ink)}
+.name{min-width:0;border:0;padding:0 8px;margin-left:-8px;background:none;text-align:left;font-weight:500;line-height:1.35;pointer-events:auto;border-radius:4px}
+.name .t{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.name:focus-visible{outline:0}
+.name:focus-visible:after{outline:3px solid var(--mine);outline-offset:-3px;border-radius:8px}
+.name:after{content:"";position:absolute;top:var(--up,0);height:var(--tall);left:var(--back,0);width:var(--full)}
+.load .name .t,.name small{background:var(--lane);box-shadow:0 0 0 4px var(--lane)}
+.current .load .name .t,.current .name small{background:var(--lane-now);box-shadow:0 0 0 4px var(--lane-now)}
+
+.siding .name{font-size:var(--s3);font-weight:700}
+.siding .name .t{-webkit-line-clamp:1}
+.name small{margin-top:4px;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;font-size:var(--s2);font-weight:400;color:var(--text-2)}
+.name small.bad{color:var(--trouble)}
+.berth{position:absolute;right:8px;height:28px;border:1px dashed var(--track);border-radius:8px}
+.tile{background:var(--proven);color:var(--ink);border-radius:8px;display:flex;align-items:center;padding:0 16px;position:absolute;right:8px;top:4px;bottom:4px}
+.tile .name{font-weight:700}
+.seg-t{font-size:var(--s1);font-weight:700;fill:var(--ink)}
+.seg-t.o{fill:var(--text)}
+.seg-t.n{fill:var(--text-2);font-weight:400}
+
+/* 펼친 내용 */
+.sheet{position:relative;margin:0 8px 8px;background:var(--sheet);color:var(--ink);border-radius:8px;padding:20px 24px 24px}
+.sheet :focus-visible{outline-color:var(--ink)}
+.sheet h3{font-size:var(--s3);line-height:1.35;font-weight:800;margin-bottom:12px}
+.full{font-size:var(--s4);line-height:1.35;font-weight:800;letter-spacing:-.02em;margin-bottom:16px;max-width:52ch}
+.turn{display:flex;align-items:center;justify-content:space-between;gap:8px 24px;flex-wrap:wrap;background:var(--mine);border-radius:8px;padding:12px 16px;margin-bottom:8px}
+.turn p{flex:1 1 320px;font-weight:700}
+.turn p span{display:block;font-weight:400}
+.turn .btn{background:var(--ink)}
+.turn .btn:hover{background:var(--lane-now)}
+.note{border:2px solid var(--sheet-trouble);border-radius:8px;padding:10px 14px;margin-bottom:8px}
+.note b{color:var(--sheet-trouble)}
+.cols{display:grid;grid-template-columns:1fr 1.1fr 1.3fr;gap:24px 40px;margin-top:20px}
+.k{color:var(--sheet-text-2);font-size:var(--s1)}
+.ba dd{margin-bottom:12px}
+.cols h3:not(:first-child){margin-top:24px}
+.ba .after{font-weight:700}
+.del{margin-top:0}
+.del li+li{margin-top:4px}
+.st{display:grid;grid-template-columns:auto 1fr;gap:4px 16px}
+.st dt{color:var(--sheet-text-2)}
+.st dd{font-weight:700}
+.bad{color:var(--sheet-trouble)}
+.checks{margin-top:16px;display:grid;gap:12px}
+.cells{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.cells i{width:28px;height:16px;border-radius:4px;border:2px solid var(--track)}
+.cells i.p{background:var(--lane-now);border-color:var(--lane-now)}
+.cells i.f{background:var(--sheet-trouble);border-color:var(--sheet-trouble)}
+.task{padding:12px 0;border-top:1px solid var(--proven)}
+.task:first-of-type{border-top:0;padding-top:0}
+.task a{font-weight:700;text-underline-offset:4px;text-decoration-color:var(--track)}
+.task a:hover{text-decoration-thickness:2px}
+.task dl{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin-top:4px}
+.task dt{color:var(--sheet-text-2)}
+
+.out{padding:12px;color:var(--text-2)}
+.out summary{cursor:pointer;color:var(--text);font-weight:700;width:max-content;max-width:100%;border-radius:4px}
+.out summary:hover{text-decoration:underline;text-underline-offset:4px}
+.out li{margin-top:12px;max-width:80ch}
+.out li b{color:var(--text);font-weight:500;display:block}
+.foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 32px;align-items:flex-start}
+.sample{padding:12px;color:var(--text-2);font-size:var(--s1);max-width:80ch}
+.sample b{color:var(--text)}
+.none{padding:16px 12px;font-weight:700}
+
+/* 움직임: 요구사항이 실제로 간 거리만큼 이동한다 */
+@keyframes run{from{transform:translateX(var(--from))}}
+@keyframes lay{from{clip-path:inset(-20px 100% -20px 0)}to{clip-path:inset(-20px 0 -20px 0)}}
+@keyframes hit{50%{transform:scale(1.14)}}
+@keyframes unroll{from{clip-path:inset(0 0 100% 0)}to{clip-path:inset(0)}}
+.play .load{animation:run .8s var(--ease) backwards}
+.play .rail>svg{animation:lay .8s var(--ease) backwards}
+.sheet{animation:unroll .28s var(--ease)}
+.hit .car.mine{animation:hit .3s var(--ease) 2}
+
+@media(max-width:1199px){
+  :root{--cols:80px minmax(0,1fr) minmax(0,1.15fr) minmax(0,.9fr) minmax(0,.8fr) minmax(0,1.7fr)}
+  .siding{flex-direction:column;align-items:flex-start;gap:8px}
+  .siding .name{margin-left:-4px;padding:0 4px}
+  .siding .name .t,.name small{-webkit-line-clamp:2}
+  .cols{grid-template-columns:1fr 1fr}
+  .cols>:last-child{grid-column:1/-1}
+}
+@media(max-width:899px){
+  :root{--cols:72px minmax(0,.9fr) minmax(0,1.1fr) minmax(0,.9fr) minmax(0,.75fr) minmax(0,1.7fr)}
+  main{padding:16px 16px 40px}
+  .bar{padding:0 16px;gap:12px}
+  .viewer span{display:none}
+  #tabs a{padding:8px}
+  .siding .car{font-size:var(--s2);padding:0 8px;height:36px}
+  .tile{padding:0 12px}
+}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}

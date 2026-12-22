@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thread</title>
+<link rel="stylesheet" href="project.css">
+</head>
+<body>
+<a class="skip" href="#list">요구사항 목록으로 건너뛰기</a>
+<header class="bar">
+  <strong class="brand">Thread</strong>
+  <nav id="projects" aria-label="프로젝트"></nav>
+  <label class="viewer">보는 사람 <select id="viewer"></select></label>
+</header>
+<div class="shell" id="shell">
+  <main id="main">
+    <div class="head"><h1 id="name"></h1><p id="goal"></p></div>
+    <section class="stage" id="stage" aria-label="요구사항별 진척 그림"></section>
+    <section class="find" aria-label="찾기">
+      <input id="q" type="search" placeholder="요구사항·업무·담당자 찾기" aria-label="요구사항·업무·담당자 찾기" autocomplete="off">
+      <div id="chips" class="chips" role="group" aria-label="골라 보기"></div>
+    </section>
+    <section id="list" class="list" aria-label="요구사항 목록" tabindex="-1"></section>
+  </main>
+  <aside id="panel" class="panel" hidden aria-label="요구사항 상세"></aside>
+</div>
+<div id="tip" class="tip" aria-hidden="true" hidden></div>
+<script src="core.js"></script>
+<script src="sample.js"></script>
+<script src="project.js"></script>
+</body>
+</html>
