@@ -157,10 +157,11 @@
       }
       // 기록을 쓰던 중에 업무를 수정해 저장했으면, 쓰던 글은 돌려준다. 종류·인계·대상은 바뀐 업무 상태에 맞춰 새로 잡는다.
       const rk = S.ui.recKeep || (S.lastPart !== 'rec' && S.ui.rec ? S.ui : null); // 수정·결정·완료 처리를 저장해도 쓰던 기록은 돌려준다
-      S.ui = rk && rk.rec && (rk.body || rk.evidence || rk.commit) ? { rec: true, recHero: false, body: rk.body, evidence: rk.evidence, commit: rk.commit, tp: rk.tp, tt: rk.tt, recBack: 'edit' } : {};
+      const back = rk && rk.rec ? pickRec(rk) : null;
+      S.ui = back ? Object.assign(back, { rec: true, recBack: 'edit' }) : {};
       await render();
-      if (S.ui.rec && S.flash && S.flash.lines) { S.flash.lines.push('작성하던 기록은 아래 기록 구역에 그대로 있습니다.'); paintFlash(); }
-      if (S.ui.rec && S.task) { S.ui.cv = S.task.criteria_version; S.ui.rev = S.task.rev; S.ui.seenImpl = rk ? rk.seenImpl || null : S.task.latest_impl; }
+      if (S.ui.rec && S.flash && S.flash.lines) { S.flash.lines.push('작성하던 기록은 그대로 있습니다.'); paintFlash(); }
+      if (S.ui.rec && S.task) S.ui.rev = S.task.rev; // 방금 내가 저장한 변경은 충돌로 보지 않는다. 완료 조건·구현 기준은 글을 쓰기 시작한 때의 것을 유지한다.
       window.scrollTo(0, 0);
     } catch (e) {
       S.saving = false;
@@ -413,6 +414,7 @@
     const d = S.ui.draft;
     return `<section class="panel edit" aria-labelledby="ed-h"><h2 id="ed-h">업무 수정</h2>
       <form id="edit-form" class="form">
+        ${S.ui.editBack ? '<p class="note wide" role="status">저장하지 않은 수정 내용을 다시 열었습니다. 이어서 고치거나 "수정 취소"로 닫을 수 있습니다.</p>' : ''}
         <label class="wide">제목 <small>(필수)</small><input id="f-title" name="title" value="${esc(d.title)}" maxlength="200" required></label>
         <label>상태<select id="f-status" name="status">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${d.status === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
         <label>다음 조치 담당자 <small>(변경 시 업무 담당자도 함께 변경)</small><select id="f-owner" name="next_owner_id"><option value="">정해지지 않음</option>${t.members.map((u) => `<option value="${u.id}" ${d.next_owner_id === u.id ? 'selected' : ''}>${esc(u.name)} · ${esc(u.team)}</option>`).join('')}</select></label>
@@ -545,7 +547,7 @@
     // 순서는 사람이 정하는 순서다: 무엇을 남기나(종류·결과) → 내용과 근거 → 누구에게 넘기나 → 저장하면 무엇이 바뀌나 → 저장.
     // 생략 가능한 재확인 근거(코드 변경 번호, 시험 건수)는 접어 둔다. 값이 들어 있으면 펼친 채로 둔다.
     return `<form id="rec-form" class="form rec-form">
-      ${S.ui.recBack ? `<p class="note wide" role="status">이 업무에서 작성하던 내용입니다. 현재 업무 상태를 확인한 뒤 저장해 주세요.</p>` : ''}
+      ${S.ui.recBack ? `<p class="note wide" role="status">이 업무에서 작성하던 기록입니다. 선택한 항목을 확인한 뒤 저장해 주세요.</p>` : ''}
       <label ${kinds.length > 1 ? '' : 'hidden'}>종류<select id="r-kind" name="kind" data-act="rec-kind">${kinds.map(([v, l]) => `<option value="${v}" ${k === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>${k === 'impl' ? `<small class="hint">${fs0 && ['fail', 'redo'].includes(fs0.state) ? '수정 없이 검증만 다시 요청할 때는 종류를 ‘메모’로 선택해 주세요.' : '아직 구현 중이어서 메모만 남길 때는 종류를 ‘메모’로 선택해 주세요.'}</small>` : k === 'note' && later && built ? `<small class="hint">코드를 고쳤다면 ‘구현 완료 보고’로 선택해 주세요. 이 경우 ${esc(f3.label)}도 다시 받아야 합니다.</small>` : ''}</label>
       <fieldset class="verdict" ${needs ? '' : 'hidden'}><legend>결과</legend>
         <label class="radio"><input type="radio" name="outcome" id="r-pass" value="pass" ${oc === 'pass' ? 'checked' : ''} data-act="rec-outcome">${outWord(t, k, 'pass')}</label>
@@ -799,26 +801,29 @@
   // 보낸 저장이 어느 보관본에서 나왔는지 기억해 둔다. 반영이 확인되면 어느 화면에서 확인하든 그 보관본을 지워, 저장된 글이 다시 뜨지 않게 한다.
   function markPend(op) { const m = /^tasks\/[^/]+\/(.+)$/.exec(op.path || ''); S.lastPart = m ? (m[1] === 'records' ? 'rec' : 'edit') : ''; store.setS('thread.pendingDraft', m && S.task ? JSON.stringify({ k: draftKey(), part: S.lastPart }) : ''); }
   function clearPendDraft() { try { const m = JSON.parse(store.getS('thread.pendingDraft') || 'null'); if (m) { S.lastPart = m.part; putDraftAt(m.k, m.part, null); } } catch { /* 없어도 동작한다 */ } store.setS('thread.pendingDraft', ''); }
+  // 쓰던 기록은 글뿐 아니라 고른 종류·결과·인계·대상·요청 내용, 글을 쓰기 시작할 때 본 기준까지 그대로 보관한다. 돌아온 양식은 떠나지 않은 것과 같다.
+  const REC_KEYS = ['recHero', 'kind', 'outcome', 'after', 'afterAuto', 'to', 'act', 'reviewKey', 'body', 'evidence', 'commit', 'tp', 'tt', 'cv', 'rev', 'seenImpl'];
+  function pickRec(r) { if (!r || !(r.body || r.evidence || r.commit || r.outcome || r.act)) return null; const o = { seen: true }; REC_KEYS.forEach((k) => { if (r[k] !== undefined) o[k] = r[k]; }); return o; }
   function stash() {
     if (!S.task) return;
     if (S.ui.mode && document.getElementById('f-title') && S.ui.mode === 'edit') readDraft();
     if (S.ui.rec) keepRec();
     const r = S.ui.rec ? S.ui : S.ui.recKeep;
-    if (r) putDraft('rec', r.body || r.evidence || r.commit ? { body: r.body || '', evidence: r.evidence || '', commit: r.commit || '', tp: r.tp || '', tt: r.tt || '', seenImpl: r.seenImpl || null, seen: true } : null);
+    if (r) putDraft('rec', pickRec(r));
     if (S.ui.mode && S.ui.draft && S.ui.base && !S.ui.viaComplete) putDraft('edit', JSON.stringify(S.ui.draft) !== JSON.stringify(shape(S.ui.base)) ? { rev: S.ui.base.rev, draft: S.ui.draft } : null);
   }
   function settle() {
     if (S.ui.rec) keepRec();
     const rk = S.ui.recKeep || (S.lastPart !== 'rec' && S.ui.rec ? S.ui : null); S.ui = {}; putDraft('edit', null);
-    putDraft('rec', rk && (rk.body || rk.evidence || rk.commit) ? { body: rk.body || '', evidence: rk.evidence || '', commit: rk.commit || '', tp: rk.tp || '', tt: rk.tt || '', seenImpl: rk.seenImpl || null, seen: true } : null);
+    putDraft('rec', pickRec(rk));
   }
   function unstash(t) {
     if (S.ui.rec || S.ui.mode || S.saving) return;
     const d = getDraft(); if (!d.rec && !d.edit) return;
-    const rec = d.rec ? Object.assign({ rec: true, recHero: false, recBack: 'draft', cv: t.criteria_version, rev: t.rev, seenImpl: t.latest_impl }, d.rec) : null;
-    if (d.edit && d.edit.rev === t.rev) { S.ui = Object.assign(S.ui, { mode: 'edit', base: t, draft: d.edit.draft, recKeep: rec }); return; }
+    const rec = d.rec ? Object.assign({ recHero: false, cv: t.criteria_version, rev: t.rev, seenImpl: t.latest_impl }, d.rec, { rec: true, recBack: 'draft' }) : null;
+    if (d.edit && d.edit.rev === t.rev) { S.ui = Object.assign(S.ui, { mode: 'edit', base: t, draft: d.edit.draft, recKeep: rec, editBack: true }); return; }
     if (d.edit) { putDraft('edit', null); if (!S.flash) S.flash = { type: 'err', title: '수정하던 내용을 되살리지 않았습니다', lines: ['그 사이 이 업무가 변경되어, 이전 상태 기준의 수정 내용은 적용하지 않았습니다. 현재 내용을 확인한 뒤 다시 수정해 주세요.'] }; } // 옛 수정 내용으로 다른 사람의 변경을 덮어쓰지 않는다
-    if (rec) { if (!d.rec.seen) rec.seenImpl = t.latest_impl; Object.assign(S.ui, rec); }
+    if (rec) Object.assign(S.ui, rec);
   }
   window.addEventListener('pagehide', stash);
   function keepTyped() { const b = document.getElementById('r-body'); if (b && S.ui.rec) { const v = (id) => { const el = document.getElementById(id); return el ? el.value.trim() : ''; }; S.ui.body = b.value; S.ui.evidence = v('r-evidence'); S.ui.commit = v('r-commit'); S.ui.tp = v('r-tp'); S.ui.tt = v('r-tt'); } }
