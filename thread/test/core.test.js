@@ -927,3 +927,448 @@ test('변경 요약: 실패 뒤 상태만 바꿔도 이상으로 남고, 내가 
   assert.notEqual(mine.level, 'issue');
   assert.doesNotMatch(mine.headline, /실패|재검증/);
 });
+
+/* ───────────── 요구사항 추가·변경·취소·복원 ───────────── */
+const reqOf = (s, u, rid) => get(s, u, 'requirements/' + rid).body.requirement;
+const stageOf = (s, tid, key) => get(s, 'u_me', 'tasks/' + tid).body.task.stages.find((x) => x.key === key);
+
+test('Thread 만들기(p0)에 요구사항 추가·변경·취소 요구사항이 사실대로 들어 있다', () => {
+  const s = mk();
+  const p = get(s, 'u_me', 'projects/p0').body;
+  assert.equal(p.progress.total, 13);
+  assert.deepEqual(p.progress.milestones.map((m) => m.total), [4, 3, 5, 1]);
+  const r = p.milestones[1].requirements.find((x) => x.id === 'r45');
+  assert.equal(r.title, '요구사항을 추가·변경·취소하고 그 이력을 남긴다');
+  assert.equal(r.status, 'doing');
+  // 규칙만 있고 화면이 없으므로 구현 완료 보고도 제3자 검증도 없다.
+  assert.deepEqual(r.stages.map((x) => x.state), ['none', 'none', 'none', 'none']);
+  assert.match(r.tasks[0].current_state, /화면은 아직 없다/);
+});
+
+test('사람 구성원이 중간 목표나 후순위에 요구사항을 추가한다', () => {
+  const s = mk();
+  const before = get(s, 'u_me', 'projects/p1').body.progress;
+  const a = send(s, 'u_me', 'POST', 'projects/p1/requirements', { milestone_id: 'm2', title: '  배포 기록을\n내려받는다 ', note: '감사 대응' }, 'ra1');
+  assert.equal(a.status, 200);
+  assert.equal(a.body.requirement.title, '배포 기록을 내려받는다');
+  assert.equal(a.body.requirement.rev, 1);
+  assert.equal(a.body.requirement.status, 'todo');
+  assert.equal(a.body.milestone.id, 'm2');
+  assert.equal(a.body.can_add_task, true);
+  const p = get(s, 'u_me', 'projects/p1').body;
+  assert.equal(p.progress.total, before.total + 1);
+  assert.equal(p.progress.done, before.done);
+  assert.ok(p.milestones.find((m) => m.id === 'm2').requirements.some((r) => r.id === a.body.saved.requirement_id && r.note === '감사 대응'));
+  // 추가한 요구사항에 바로 업무를 등록할 수 있다.
+  assert.equal(send(s, 'u_me', 'POST', 'tasks', { requirement_id: a.body.saved.requirement_id, title: 't', goal: 'g', done_criteria: ['c'], next_action: 'n' }, 'ra1t').status, 200);
+  const b = send(s, 'u_me', 'POST', 'projects/p1/requirements', { later: true, title: '배포 기록을 1년 뒤 지운다' }, 'ra2');
+  assert.equal(b.status, 200);
+  assert.equal(b.body.milestone, null);
+  assert.equal(b.body.requirement.later, true);
+  assert.equal(b.body.requirement.status, 'hold');
+  assert.equal(b.body.can_add_task, false);
+  const p2 = get(s, 'u_me', 'projects/p1').body;
+  assert.equal(p2.progress.total, before.total + 1); // 후순위는 진척에 세지 않는다
+  assert.equal(p2.progress.later_count, before.later_count + 1);
+});
+
+test('요구사항 추가는 위치와 제목을 사실대로 받아야 한다', () => {
+  const s = mk();
+  const post = (body, k) => send(s, 'u_me', 'POST', 'projects/p1/requirements', body, k);
+  assert.equal(post({ title: '위치 없음' }, 'a').status, 422);
+  assert.equal(post({ milestone_id: 'm1', later: true, title: '둘 다' }, 'b').status, 422);
+  assert.equal(post({ milestone_id: 'm21', title: '다른 프로젝트의 중간 목표' }, 'c').status, 422);
+  assert.equal(post({ milestone_id: 'm1', title: ' ' }, 'd').status, 422);
+  assert.equal(post({ milestone_id: 'm1', title: 'x'.repeat(201) }, 'e').status, 422);
+  assert.equal(post({ milestone_id: 'm1', title: '배포 전에 자동 시험과 설정 검사를 거친다' }, 'f').status, 409);
+  assert.equal(core.handle(s, { method: 'POST', path: 'projects/p1/requirements', userId: 'u_me', body: { milestone_id: 'm1', title: '키 없음' } }).status, 400);
+  assert.equal(get(s, 'u_me', 'projects/p1').body.progress.total, 7);
+});
+
+test('AI는 요구사항을 추가·변경·취소·복원할 수 없다', () => {
+  const s = mk();
+  const snap = JSON.stringify(s.projects);
+  const tries = [
+    send(s, 'ai_claude', 'POST', 'projects/p1/requirements', { milestone_id: 'm1', title: 'AI가 넣은 요구사항' }, 'k1'),
+    send(s, 'ai_claude', 'PATCH', 'requirements/r3', { rev: 1, fields: { title: 'AI가 바꾼 제목' }, reason: 'x', reverify: false }, 'k2'),
+    send(s, 'ai_claude', 'POST', 'requirements/r3/cancel', { rev: 1, reason: 'x' }, 'k3'),
+    send(s, 'ai_claude', 'POST', 'requirements/r3/restore', { rev: 1 }, 'k4'),
+  ];
+  tries.forEach((r) => { assert.equal(r.status, 403); assert.match(r.body.error, /AI는 요구사항을/); assert.match(r.body.error, /사람/); });
+  assert.equal(JSON.stringify(s.projects), snap);
+  assert.equal(get(s, 'ai_claude', 'projects/p1').body.may_change_requirements, false);
+  assert.equal(get(s, 'u_me', 'projects/p1').body.may_change_requirements, true);
+  assert.equal(get(s, 'ai_claude', 'requirements/r3').body.may_change, false);
+});
+
+test('볼 수 없는 프로젝트의 요구사항 요청은 없는 것과 똑같이 응답한다', () => {
+  const s = mk();
+  // u_dev는 p3(AI 기록 도구)의 구성원이 아니다. 사람이든 AI든, 있는 id든 없는 id든 응답이 같다.
+  const pair = (u, method, a, b, body) => [send(s, u, method, a, body, 'x' + a + u), send(s, u, method, b, body, 'x' + b + u)];
+  [
+    pair('u_dev', 'POST', 'projects/p3/requirements', 'projects/nope/requirements', { milestone_id: 'm31', title: 'x' }),
+    pair('u_dev', 'PATCH', 'requirements/r31', 'requirements/nope', { rev: 1, fields: { title: 'x' }, reason: 'x', reverify: false }),
+    pair('u_dev', 'POST', 'requirements/r31/cancel', 'requirements/nope/cancel', { rev: 1, reason: 'x' }),
+    pair('u_dev', 'POST', 'requirements/r31/restore', 'requirements/nope/restore', { rev: 1 }),
+    pair('ai_codex', 'POST', 'requirements/r31/cancel', 'requirements/nope/cancel', { rev: 1, reason: 'x' }),
+  ].forEach(([seen, missing]) => { assert.equal(seen.status, 404); assert.deepEqual(seen.body, missing.body); });
+  assert.deepEqual(get(s, 'u_dev', 'requirements/r31').body, get(s, 'u_dev', 'requirements/nope').body);
+  assert.equal(reqOf(s, 'u_me', 'r31').rev, 1);
+});
+
+test('제목이나 메모를 바꿀 때 재검증 여부를 정하지 않으면 저장하지 않는다', () => {
+  const s = mk();
+  const snap = JSON.stringify([s.projects, s.tasks, s.records]);
+  const patch = (body, k) => send(s, 'u_me', 'PATCH', 'requirements/r3', body, k);
+  const a = patch({ rev: 1, fields: { title: '개발팀이 배포를 직접 되돌린다' }, reason: '문장 정리' }, 'a');
+  assert.equal(a.status, 422);
+  assert.match(a.body.error, /재검증 여부를 정해 주세요/);
+  assert.equal(patch({ rev: 1, fields: { note: '메모' }, reason: '메모 추가' }, 'b').status, 422);
+  assert.equal(patch({ rev: 1, fields: { title: '새 제목' }, reason: 'x', reverify: 'yes' }, 'c').status, 422);
+  // 사유도 꼭 있어야 한다.
+  const d = patch({ rev: 1, fields: { title: '새 제목' }, reverify: false }, 'd');
+  assert.equal(d.status, 422);
+  assert.match(d.body.error, /변경 사유/);
+  assert.equal(patch({ rev: 1, fields: { title: '새 제목' }, reason: '   ', reverify: true }, 'e').status, 422);
+  // 내용이 바뀌지 않았는데 재검증을 요구할 수는 없다.
+  assert.equal(patch({ rev: 1, fields: { milestone_id: 'm1' }, reason: '순서 조정', reverify: true }, 'f').status, 422);
+  assert.equal(JSON.stringify([s.projects, s.tasks, s.records]), snap);
+});
+
+test('표현만 다듬은 변경(reverify: false)은 검증 결과를 건드리지 않는다', () => {
+  const s = mk();
+  const tasks = JSON.stringify(s.tasks), records = s.records.length;
+  const r = send(s, 'u_me', 'PATCH', 'requirements/r3', { rev: 1, fields: { title: '개발팀이 운영팀 요청 없이 배포를 직접 되돌린다' }, reason: '문장만 다듬음', reverify: false }, 'k');
+  assert.equal(r.status, 200);
+  assert.equal(r.body.requirement.title, '개발팀이 운영팀 요청 없이 배포를 직접 되돌린다');
+  assert.equal(r.body.requirement.rev, 2);
+  assert.equal(r.body.saved.reverify, false);
+  assert.equal(r.body.saved.reverified_tasks, 0);
+  assert.equal(JSON.stringify(s.tasks), tasks);
+  assert.equal(s.records.length, records);
+  assert.equal(get(s, 'u_me', 'tasks/t3').body.task.requirement.title, '개발팀이 운영팀 요청 없이 배포를 직접 되돌린다');
+});
+
+test('내용이 달라진 변경(reverify: true)은 그 요구사항의 업무를 모두 새 기준으로 돌린다', () => {
+  const s = mk();
+  assert.equal(stageOf(s, 't3', 'impl').state, 'pass');
+  assert.equal(stageOf(s, 't3', 'func').state, 'fail');
+  const r = send(s, 'u_me', 'PATCH', 'requirements/r3', { rev: 1, fields: { title: '개발팀이 배포를 직접 되돌리고 그 사유를 남긴다' }, reason: '감사에서 되돌린 사유 기록을 요구함', reverify: true }, 'k');
+  assert.equal(r.status, 200);
+  assert.equal(r.body.saved.reverify, true);
+  assert.equal(r.body.saved.reverified_tasks, 2); // t3(만드는 업무), t4(검수 업무)
+  assert.equal(r.body.saved.reopened_tasks, 0);
+  assert.match(r.body.saved.summary, /재검증이 필요합니다/);
+  const t3 = get(s, 'u_me', 'tasks/t3').body.task;
+  assert.equal(t3.criteria_version, 3);
+  assert.equal(t3.criteria_log.length, 3);
+  assert.deepEqual(t3.criteria_log[2].items, t3.done_criteria); // 업무의 완료 조건 글은 그대로다
+  // 지금까지의 결과는 지워지지 않고 종전 기준으로 남는다.
+  const impl = t3.stages.find((x) => x.key === 'impl'), func = t3.stages.find((x) => x.key === 'func');
+  assert.equal(impl.state, 'none'); assert.equal(impl.previous.version, 2);
+  assert.equal(func.state, 'none'); assert.equal(func.previous.version, 2); assert.equal(func.previous.outcome, 'fail');
+  assert.ok(t3.records.filter((x) => ['impl', 'func'].includes(x.kind)).every((x) => !x.is_current_criteria));
+  assert.match(t3.records[0].body, /상위 요구사항이 바뀌었습니다[\s\S]*감사에서 되돌린 사유 기록을 요구함[\s\S]*종전 기준으로 남습니다/);
+  assert.equal(t3.next_action, '시간 제한을 서버에서 다시 검사하도록 고치고 Codex에게 재검증을 요청한다'); // 사람이 쓴 다음 조치는 고치지 않는다
+  assert.equal(get(s, 'u_me', 'tasks/t4').body.task.criteria_version, 2);
+  // 종전 기준을 보고 남기는 검증 결과는 받지 않는다(업무의 완료 조건이 바뀔 때와 같다).
+  assert.equal(send(s, 'ai_codex', 'POST', 'tasks/t3/records', { kind: 'func', outcome: 'pass', body: '통과', evidence: '시험', criteria_version: 2 }, 'old').status, 409);
+});
+
+test('내용이 달라지면 완료된 업무는 완료가 풀려 담당자에게 돌아가고 진척에서 빠진다', () => {
+  const s = mk();
+  const before = get(s, 'u_me', 'projects/p1').body.progress.done;
+  const r = send(s, 'u_me', 'PATCH', 'requirements/r1', { rev: 1, fields: { title: '배포 전에 자동 시험·설정 검사·보안 검사를 거친다' }, reason: '보안 검사 추가', reverify: true }, 'k');
+  assert.equal(r.status, 200);
+  assert.equal(r.body.saved.reopened_tasks, 1);
+  assert.ok(r.body.saved.changes.some((c) => c.field === 'reopened'));
+  const t = get(s, 'u_me', 'tasks/t1').body.task;
+  assert.equal(t.status, 'doing');
+  assert.equal(t.next_owner.id, 'ai_claude');
+  assert.equal(t.next_action, '바뀐 완료 조건을 반영해 구현 완료를 보고하고 제3자 기능 검증을 요청한다');
+  assert.deepEqual(t.stages.map((x) => x.state), ['none', 'none', 'none', 'none']);
+  assert.deepEqual(t.stages.map((x) => x.previous.outcome), ['pass', 'pass', 'pass', 'pass']);
+  assert.equal(s.tasks.t1.done_at, null);
+  assert.equal(get(s, 'u_me', 'projects/p1').body.progress.done, before - 1);
+  assert.ok(get(s, 'ai_claude', 'home').body.handoffs.some((x) => x.id === 't1'));
+  // 다시 구현을 보고하고 검증을 받아야 완료할 수 있다.
+  assert.equal(send(s, 'ai_claude', 'PATCH', 'tasks/t1', { rev: t.rev, fields: { status: 'done' } }, 'done').status, 422);
+});
+
+test('중간 목표를 옮기거나 후순위로 돌려도 검증 결과는 그대로다', () => {
+  const s = mk();
+  const tasks = JSON.stringify(s.tasks), records = s.records.length;
+  const total = get(s, 'u_me', 'projects/p1').body.progress.total;
+  const a = send(s, 'u_me', 'PATCH', 'requirements/r3', { rev: 1, fields: { milestone_id: 'm3' }, reason: '시범 운영과 함께 진행' }, 'a');
+  assert.equal(a.status, 200);
+  assert.equal(a.body.milestone.id, 'm3');
+  assert.equal(a.body.saved.reverify, null);
+  assert.equal(a.body.requirement.last_change.kind, 'move');
+  const b = send(s, 'u_me', 'PATCH', 'requirements/r3', { rev: 2, fields: { later: true }, reason: '이번 분기에서 제외' }, 'b');
+  assert.equal(b.status, 200);
+  assert.equal(b.body.milestone, null);
+  assert.equal(get(s, 'u_me', 'projects/p1').body.progress.total, total - 1);
+  assert.ok(get(s, 'u_me', 'projects/p1').body.later.some((r) => r.id === 'r3' && r.tasks.length === 2));
+  // 후순위에서 올릴 때는 어느 중간 목표인지 정해야 한다.
+  assert.equal(send(s, 'u_me', 'PATCH', 'requirements/r3', { rev: 3, fields: { later: false }, reason: '다시 진행' }, 'c').status, 422);
+  assert.equal(send(s, 'u_me', 'PATCH', 'requirements/r3', { rev: 3, fields: { milestone_id: 'm2', later: true }, reason: 'x' }, 'c2').status, 422);
+  const d = send(s, 'u_me', 'PATCH', 'requirements/r3', { rev: 3, fields: { later: false, milestone_id: 'm2' }, reason: '다시 진행' }, 'd');
+  assert.equal(d.status, 200);
+  assert.equal(get(s, 'u_me', 'projects/p1').body.progress.total, total);
+  assert.equal(JSON.stringify(s.tasks), tasks);
+  assert.equal(s.records.length, records);
+  // 후순위 요구사항을 현재 범위로 올리면 업무가 없는 동안 시작 전으로 보인다.
+  const up = send(s, 'u_me', 'PATCH', 'requirements/r8', { rev: 1, fields: { milestone_id: 'm3' }, reason: '시범 결과가 나옴' }, 'e');
+  assert.equal(up.body.requirement.status, 'todo');
+  assert.equal(up.body.can_add_task, true);
+});
+
+test('요구사항 변경이 겹치면 나중 것을 받지 않고 최신 내용을 돌려준다', () => {
+  const s = mk();
+  assert.equal(send(s, 'u_me', 'PATCH', 'requirements/r3', { rev: 1, fields: { note: '보안 검토 반영' }, reason: '메모', reverify: false }, 'a').status, 200);
+  const stale = send(s, 'u_dev', 'PATCH', 'requirements/r3', { rev: 1, fields: { title: '늦게 온 변경' }, reason: 'x', reverify: false }, 'b');
+  assert.equal(stale.status, 409);
+  assert.equal(stale.body.requirement.rev, 2);
+  assert.equal(stale.body.requirement.note, '보안 검토 반영');
+  assert.equal(send(s, 'u_dev', 'POST', 'requirements/r3/cancel', { rev: 1, reason: 'x' }, 'c').status, 409);
+  assert.equal(send(s, 'u_dev', 'POST', 'requirements/r3/cancel', { reason: 'x' }, 'c2').status, 409);
+  assert.equal(send(s, 'u_dev', 'POST', 'requirements/r3/restore', { rev: 2 }, 'd').status, 409); // 취소된 적이 없다
+  assert.equal(send(s, 'u_dev', 'POST', 'requirements/r3/cancel', { rev: 2, reason: '범위 축소' }, 'e').status, 200);
+  assert.equal(send(s, 'u_me', 'POST', 'requirements/r3/cancel', { rev: 3, reason: '또 취소' }, 'f').status, 409); // 이미 취소됨
+  assert.equal(send(s, 'u_me', 'POST', 'requirements/r3/restore', { rev: 2 }, 'g').status, 409);
+  assert.equal(reqOf(s, 'u_me', 'r3').title, '개발팀이 운영팀에 요청하지 않고 배포를 직접 되돌린다');
+});
+
+test('요구사항 저장을 같은 키로 다시 보내면 한 번만 반영된다', () => {
+  const s = mk();
+  const body = { milestone_id: 'm1', title: '배포 전 점검표를 남긴다' };
+  const a = send(s, 'u_me', 'POST', 'projects/p1/requirements', body, 'k1');
+  const b = send(s, 'u_me', 'POST', 'projects/p1/requirements', body, 'k1');
+  assert.equal(b.status, 200); assert.equal(b.body.replayed, true);
+  assert.equal(b.body.saved.requirement_id, a.body.saved.requirement_id);
+  assert.equal(get(s, 'u_me', 'projects/p1').body.progress.total, 8);
+  assert.equal(send(s, 'u_me', 'POST', 'projects/p1/requirements', { milestone_id: 'm1', title: '다른 내용' }, 'k1').status, 422);
+  const edit = { rev: 1, fields: { title: '되돌리기를 개발팀이 직접 한다' }, reason: '범위 변경', reverify: true };
+  const e1 = send(s, 'u_me', 'PATCH', 'requirements/r3', edit, 'k2');
+  const e2 = send(s, 'u_me', 'PATCH', 'requirements/r3', edit, 'k2'); // rev가 이미 올라갔어도 처음 결과를 돌려준다
+  assert.equal(e2.status, 200); assert.equal(e2.body.replayed, true);
+  assert.deepEqual(e2.body.saved, e1.body.saved);
+  assert.equal(e2.body.changed_since, false);
+  assert.equal(s.tasks.t3.criteria_version, 3); // 두 번 올라가지 않는다
+  assert.equal(reqOf(s, 'u_me', 'r3').history.length, 1);
+  const c1 = send(s, 'u_me', 'POST', 'requirements/r3/cancel', { rev: 2, reason: '보류' }, 'k3');
+  const c2 = send(s, 'u_me', 'POST', 'requirements/r3/cancel', { rev: 2, reason: '보류' }, 'k3');
+  assert.equal(c1.status, 200); assert.equal(c2.body.replayed, true);
+  assert.equal(c2.body.requirement.rev, 3);
+  assert.equal(get(s, 'u_me', 'saves/k3').body.applied, true);
+  assert.equal(send(s, 'u_me', 'POST', 'requirements/r3/cancel', { rev: 2, reason: '보류' }).status, 400);
+});
+
+test('취소한 요구사항은 진척·완성 예상·처리할 업무에서 빠지고 따로 보인다', () => {
+  const s = mk();
+  const p0 = get(s, 'u_me', 'projects/p1').body, h0 = get(s, 'u_me', 'home').body;
+  assert.ok(h0.decisions.some((t) => t.id === 't5')); // r4의 결정 대기
+  assert.ok(h0.handoffs.some((t) => t.id === 't4')); // r3의 인계받은 업무
+  const hp0 = h0.projects.find((x) => x.id === 'p1');
+  const tasks = JSON.stringify(s.tasks), records = JSON.stringify(s.records);
+  const c = send(s, 'u_me', 'POST', 'requirements/r4/cancel', { rev: 1, reason: '금지 시간 기준을 전사에서 따로 정하기로 함' }, 'c4');
+  assert.equal(c.status, 200);
+  assert.match(c.body.saved.summary, /끝나지 않은 업무 1건은 처리할 업무에서 빠집니다/);
+  assert.equal(c.body.requirement.cancelled.reason, '금지 시간 기준을 전사에서 따로 정하기로 함');
+  assert.equal(c.body.requirement.cancelled.by.id, 'u_me');
+  assert.equal(send(s, 'u_me', 'POST', 'requirements/r3/cancel', { rev: 1, reason: '범위 축소' }, 'c3').status, 200);
+  assert.equal(send(s, 'u_me', 'POST', 'requirements/r3/cancel', { rev: 1 }, 'c3x').status, 409);
+  // 아무것도 지워지지 않는다.
+  assert.equal(JSON.stringify(s.tasks), tasks); assert.equal(JSON.stringify(s.records), records);
+  const p = get(s, 'u_me', 'projects/p1').body, h = get(s, 'u_me', 'home').body;
+  assert.equal(p.progress.total, p0.progress.total - 2);
+  assert.equal(p.progress.done, p0.progress.done);
+  assert.equal(p.progress.milestones.find((m) => m.id === 'm2').total, 1);
+  assert.equal(p.pace.remaining, p0.pace.remaining - 2);
+  assert.equal(p.pace.blocked, p0.pace.blocked - 1);
+  assert.ok(!p.milestones.some((m) => m.requirements.some((r) => ['r3', 'r4'].includes(r.id))));
+  assert.deepEqual(p.cancelled.map((r) => r.id).sort(), ['r3', 'r4']);
+  const cv = p.cancelled.find((r) => r.id === 'r4');
+  assert.equal(cv.milestone.id, 'm2');
+  assert.equal(cv.cancelled.by.name, '한서윤');
+  assert.equal(cv.cancelled.reason, '금지 시간 기준을 전사에서 따로 정하기로 함');
+  assert.ok(cv.cancelled.at);
+  assert.equal(cv.status, 'blocked'); // 상태는 다섯 가지 그대로다. 취소는 요구사항의 속성이다
+  assert.equal(cv.tasks.length, 1);
+  assert.ok(!h.decisions.some((t) => t.id === 't5'));
+  const dec = send(s, 'u_me', 'POST', 'tasks/t5/decision', { rev: s.tasks.t5.rev, option: 'a' }, 'dec');
+  assert.equal(dec.status, 422); assert.match(dec.body.error, /요구사항을 복원한 뒤/);
+  assert.ok(!h.handoffs.some((t) => t.id === 't4'));
+  assert.ok(!get(s, 'ai_claude', 'home').body.handoffs.some((t) => t.id === 't3'));
+  const hp = h.projects.find((x) => x.id === 'p1');
+  assert.equal(hp.blocked, hp0.blocked - 1);
+  assert.equal(hp.doing.length, hp0.doing.length - 1);
+  assert.equal(hp.progress.total, p0.progress.total - 2);
+  assert.ok(!Object.keys(core.STATUS).includes('cancelled'));
+  assert.equal(Object.keys(core.STATUS).length, 5);
+});
+
+test('요구사항이 모두 취소된 중간 목표는 끝난 것으로 세지 않는다', () => {
+  const s = mk();
+  ['r6', 'r7'].forEach((id) => assert.equal(send(s, 'u_me', 'POST', `requirements/${id}/cancel`, { rev: 1, reason: '시범 운영 취소' }, 'c' + id).status, 200));
+  const m3 = get(s, 'u_me', 'projects/p1').body.progress.milestones.find((m) => m.id === 'm3');
+  assert.deepEqual([m3.done, m3.total, m3.state], [0, 0, 'empty']);
+});
+
+test('취소된 요구사항의 업무는 읽을 수 있지만 기록·수정은 복원한 뒤에 한다', () => {
+  const s = mk();
+  send(s, 'u_me', 'POST', 'requirements/r3/cancel', { rev: 1, reason: '범위 축소' }, 'c');
+  const t = get(s, 'u_me', 'tasks/t3').body.task;
+  assert.equal(t.requirement.cancelled, true);
+  assert.equal(t.can_complete, false);
+  assert.ok(get(s, 'u_me', 'search', { q: '되돌리기 버튼' }).body.results.some((x) => x.id === 't3'));
+  const refused = [
+    send(s, 'u_me', 'POST', 'tasks/t3/records', { kind: 'note', body: '메모' }, 'a'),
+    send(s, 'ai_claude', 'PATCH', 'tasks/t3', { rev: t.rev, fields: { current_state: '계속 진행' } }, 'b'),
+    send(s, 'ai_claude', 'POST', 'tasks/t3/decision-request', { rev: t.rev, question: 'q', reason: 'r', owner_id: 'u_me', options: [] }, 'c1'),
+    send(s, 'u_me', 'POST', 'tasks', { requirement_id: 'r3', title: 't', goal: 'g', done_criteria: ['c'], next_action: 'n' }, 'd'),
+    send(s, 'u_me', 'PATCH', 'requirements/r3', { rev: 2, fields: { title: '취소 중 변경' }, reason: 'x', reverify: false }, 'e'),
+  ];
+  refused.forEach((r) => { assert.equal(r.status, 422); assert.match(r.body.error, /취소/); assert.match(r.body.error, /복원/); });
+  const pre = get(s, 'u_me', 'requirements/r3');
+  assert.equal(pre.status, 422); // 업무를 등록할 수 없는 요구사항(등록 때와 같은 문구). 내용과 이력은 함께 온다
+  assert.equal(pre.body.requirement.cancelled.reason, '범위 축소');
+  assert.equal(pre.body.can_add_task, false);
+  send(s, 'u_me', 'POST', 'requirements/r3/restore', { rev: 2 }, 'r');
+  assert.equal(send(s, 'u_me', 'POST', 'tasks/t3/records', { kind: 'note', body: '메모' }, 'a2').status, 200);
+});
+
+test('복원하면 진척·처리할 업무·업무 내용이 취소 전과 똑같이 돌아온다', () => {
+  const s = mk();
+  const strip = (r) => { const o = Object.assign({}, r); ['rev', 'change_count', 'last_change', 'cancelled'].forEach((k) => delete o[k]); return o; };
+  const shot = () => {
+    const p = get(s, 'u_me', 'projects/p1').body, h = get(s, 'u_me', 'home').body, a = get(s, 'ai_claude', 'home').body;
+    return JSON.stringify([p.progress, p.pace, p.milestones.map((m) => Object.assign({}, m, { requirements: m.requirements.map(strip) })), p.later.map(strip),
+      h.decisions, h.handoffs, h.projects.map((x) => [x.progress, x.blocked, x.doing]), a.decisions, a.handoffs, s.tasks, s.records]);
+  };
+  const before = shot();
+  assert.equal(send(s, 'u_me', 'POST', 'requirements/r3/cancel', { rev: 1, reason: '범위 축소' }, 'c1').status, 200);
+  assert.equal(send(s, 'u_me', 'POST', 'requirements/r9/cancel', { rev: 1, reason: '하지 않기로 함' }, 'c2').status, 200); // 후순위도 취소할 수 있다
+  assert.notEqual(shot(), before);
+  assert.equal(get(s, 'u_me', 'projects/p1').body.progress.later_count, 1);
+  const r = send(s, 'u_me', 'POST', 'requirements/r3/restore', { rev: 2 }, 'r1');
+  assert.equal(r.status, 200);
+  assert.equal(r.body.requirement.cancelled, null);
+  assert.equal(r.body.requirement.rev, 3);
+  assert.match(r.body.saved.summary, /끝나지 않은 업무 2건이 처리할 업무로 돌아옵니다/);
+  assert.equal(send(s, 'u_me', 'POST', 'requirements/r9/restore', { rev: 2 }, 'r2').status, 200);
+  assert.equal(shot(), before);
+  assert.deepEqual(get(s, 'u_me', 'projects/p1').body.cancelled, []);
+});
+
+test('요구사항마다 변경 이력이 덧붙고 프로젝트에는 건수와 최근 한 건이 보인다', () => {
+  const s = mk();
+  const id = send(s, 'u_me', 'POST', 'projects/p1/requirements', { milestone_id: 'm1', title: '배포 전 점검표를 남긴다' }, 'a').body.saved.requirement_id;
+  send(s, 'u_dev', 'PATCH', 'requirements/' + id, { rev: 1, fields: { title: '배포 전 점검표를 남기고 서명한다', note: '감사 대응' }, reason: '감사 지적', reverify: true }, 'b');
+  send(s, 'u_me', 'PATCH', 'requirements/' + id, { rev: 2, fields: { title: '배포 전 점검표를 남기고 서명을 받는다' }, reason: '문장 정리', reverify: false }, 'c');
+  send(s, 'u_me', 'PATCH', 'requirements/' + id, { rev: 3, fields: { milestone_id: 'm2' }, reason: '되돌리기와 함께 진행' }, 'd');
+  send(s, 'u_me', 'PATCH', 'requirements/' + id, { rev: 4, fields: { title: '배포 전 점검표를 남기고 서명을 받는다' }, reason: '바뀐 것 없음', reverify: false }, 'd0'); // 바뀐 것이 없으면 이력도 없다
+  send(s, 'u_dev', 'POST', `requirements/${id}/cancel`, { rev: 4, reason: '감사 범위에서 빠짐' }, 'e');
+  send(s, 'u_me', 'POST', `requirements/${id}/restore`, { rev: 5, reason: '감사 범위에 다시 들어감' }, 'f');
+  const r = reqOf(s, 'u_me', id);
+  assert.equal(r.rev, 6);
+  assert.deepEqual(r.history.map((h) => h.kind), ['create', 'edit', 'edit', 'move', 'cancel', 'restore']);
+  assert.deepEqual(r.history.map((h) => h.kind_label), ['추가', '변경', '변경', '이동', '취소', '복원']);
+  assert.deepEqual(r.history.map((h) => h.by.id), ['u_me', 'u_dev', 'u_me', 'u_me', 'u_dev', 'u_me']);
+  assert.ok(r.history.every((h) => h.at));
+  assert.deepEqual(r.history.map((h) => h.reverify), [null, true, false, null, null, null]);
+  assert.deepEqual(r.history.map((h) => h.reason), ['', '감사 지적', '문장 정리', '되돌리기와 함께 진행', '감사 범위에서 빠짐', '감사 범위에 다시 들어감']);
+  assert.deepEqual(r.history[1].changes, [
+    { field: 'title', label: '제목', from: '배포 전 점검표를 남긴다', to: '배포 전 점검표를 남기고 서명한다' },
+    { field: 'note', label: '메모', from: '(비어 있음)', to: '감사 대응' },
+  ]);
+  const mv = r.history[3].changes[0];
+  assert.deepEqual([mv.field, mv.from_id, mv.to_id], ['milestone_id', 'm1', 'm2']);
+  assert.equal(mv.to, '개발팀이 서비스를 직접 배포하고 되돌린다');
+  assert.equal(r.change_count, 6);
+  assert.deepEqual(r.last_change, r.history[5]);
+  const pv = get(s, 'ai_claude', 'projects/p1').body.milestones.find((m) => m.id === 'm2').requirements.find((x) => x.id === id);
+  assert.equal(pv.change_count, 6);
+  assert.equal(pv.last_change.kind, 'restore');
+  assert.equal(pv.last_change.by.name, '한서윤');
+  assert.equal(pv.rev, 6);
+  assert.equal(pv.history, undefined); // 프로젝트에는 요약만 싣는다
+  // 처음부터 있던 요구사항은 이력이 비어 있다(지어내지 않는다).
+  const old = get(s, 'u_me', 'projects/p1').body.milestones[0].requirements[0];
+  assert.deepEqual([old.rev, old.change_count, old.last_change, old.cancelled], [1, 0, null, null]);
+});
+
+test('요구사항 조회는 종전 응답을 그대로 두고 이력과 업무를 더한다', () => {
+  const s = mk();
+  const r = get(s, 'u_jisu1', 'requirements/r24');
+  assert.equal(r.status, 200);
+  assert.deepEqual([r.body.requirement.id, r.body.project.id, r.body.milestone.id], ['r24', 'p2', 'm22']);
+  // 볼 수 없는 업무는 건수만 알린다.
+  assert.equal(r.body.requirement.tasks.length, 0);
+  assert.equal(r.body.requirement.hidden_tasks, 1);
+  assert.ok(!JSON.stringify(r.body).includes('관리자 권한 예외 계정 내역'));
+});
+
+test('마지막 확인 이후의 변경에 요구사항 추가·변경·취소·복원이 올라온다', () => {
+  const s = mk();
+  const seen = (u) => { const h = get(s, u, 'home').body.since; if (h.until) send(s, u, 'POST', 'home/seen', { until: h.until }, 'seen' + u + Math.random()); };
+  const at = (min) => Date.parse('2026-11-28T06:00:00Z') + min * 60e3;
+  const act = (u, method, path, body, key, min) => core.handle(s, { method, path, userId: u, body, idemKey: key, now: at(min) });
+  seen('u_dev'); seen('ai_claude'); seen('u_me');
+  const id = act('u_me', 'POST', 'projects/p1/requirements', { milestone_id: 'm3', title: '시범 결과를 보고서로 남긴다' }, 'a', 1).body.saved.requirement_id;
+  act('u_me', 'PATCH', 'requirements/r3', { rev: 1, fields: { title: '개발팀이 배포를 직접 되돌리고 사유를 남긴다' }, reason: '감사 지적', reverify: true }, 'b', 2);
+  act('u_me', 'POST', 'requirements/r5/cancel', { rev: 1, reason: '알림은 기존 도구로 대신함' }, 'c', 3);
+  const h = get(s, 'u_dev', 'home').body.since;
+  const own = h.changes.filter((c) => !c.task_id);
+  assert.deepEqual(own.map((c) => c.text), ['요구사항 취소', '요구사항 제목 변경. 업무 2건 재검증 필요', '요구사항 추가']);
+  // 다른 변경과 같은 모양이다. 업무 대신 요구사항을 가리킨다.
+  const first = h.changes.find((c) => c.task_id);
+  own.forEach((c) => {
+    assert.deepEqual(Object.keys(c).sort(), Object.keys(first).sort());
+    assert.equal(c.task_id, null); assert.equal(c.task_title, '');
+    assert.equal(c.project.id, 'p1'); assert.equal(c.actor.id, 'u_me');
+  });
+  assert.deepEqual(own.map((c) => c.requirement.id), ['r5', 'r3', id]);
+  assert.equal(h.requirements.reduce((n, g) => n + g.count, 0), h.total);
+  const g = (rid) => h.requirements.find((x) => x.requirement.id === rid);
+  assert.equal(g(id).headline, '요구사항 추가');
+  assert.equal(g('r5').headline, '요구사항 취소');
+  assert.equal(g('r5').requirement.cancelled, true);
+  assert.equal(g('r3').requirement.title, '개발팀이 배포를 직접 되돌리고 사유를 남긴다');
+  assert.equal(g('r3').count, 3); // 요구사항 변경 1건 + 재검증 대상이 된 업무 2건
+  // 재검증 대상이 된 업무의 담당자에게는 자기 차례로 올라온다.
+  assert.equal(get(s, 'ai_claude', 'home').body.since.requirements.find((x) => x.requirement.id === 'r3').level, 'me');
+  // 바꾼 사람 자신에게는 올라오지 않는다.
+  assert.equal(get(s, 'u_me', 'home').body.since.changes.filter((c) => !c.task_id).length, 0);
+  // 프로젝트 구성원이 아닌 사람에게는 보이지 않는다(김지수·품질관리팀은 p1 구성원, 제3자 검증자는 아니다).
+  assert.ok(!JSON.stringify(get(s, 'ai_verifier', 'home').body).includes('시범 결과를 보고서로 남긴다'));
+  assert.ok(get(s, 'u_dev', 'home').body.projects.find((x) => x.id === 'p1').changes.some((c) => c.text === '요구사항 취소' && c.requirement.id === 'r5'));
+  act('u_me', 'POST', 'requirements/r5/restore', { rev: 2 }, 'd', 4);
+  const h2 = get(s, 'u_dev', 'home').body.since;
+  assert.equal(h2.changes[0].text, '요구사항 복원');
+  assert.equal(h2.requirements.find((x) => x.requirement.id === 'r5').requirement.cancelled, false);
+  // 확인 처리하면 사라진다.
+  assert.equal(send(s, 'u_dev', 'POST', 'home/seen', { until: h2.until }, 'done').body.since.total, 0);
+});
+
+test('볼 수 없는 업무가 있는 요구사항을 바꿔도 그 업무는 드러나지 않는다', () => {
+  const s = mk();
+  // r24의 업무 t11은 한서윤에게 보이지 않는다. 내용 변경은 그 업무에도 적용되지만 응답과 변경 목록에는 건수만 나온다.
+  const r = send(s, 'u_me', 'PATCH', 'requirements/r24', { rev: 1, fields: { title: '관리자 권한 예외 계정을 분기마다 검토한다' }, reason: '주기 변경', reverify: true }, 'k');
+  assert.equal(r.status, 200);
+  assert.equal(r.body.saved.reverified_tasks, 1);
+  assert.equal(s.tasks.t11.criteria_version, 2);
+  const all = JSON.stringify([r.body, get(s, 'u_me', 'home').body, get(s, 'u_jisu1', 'home').body, get(s, 'u_me', 'projects/p2').body]);
+  assert.ok(!all.includes('관리자 권한 예외 계정 내역'));
+  assert.ok(!all.includes('"t11"'));
+  assert.ok(get(s, 'u_jisu2', 'home').body.since.changes.some((c) => c.task_id === 't11' && /재검증 필요/.test(c.text)));
+});
+
+test('이력과 수정 번호가 없는 종전 저장 자료에서도 요구사항 요청이 동작한다', () => {
+  const s = mk();
+  s.changes.forEach((c) => { delete c.requirement_id; });
+  const r = send(s, 'u_me', 'POST', 'requirements/r5/cancel', { rev: 1, reason: '범위 축소' }, 'k');
+  assert.equal(r.status, 200);
+  assert.equal(r.body.requirement.rev, 2);
+  assert.deepEqual(r.body.requirement.history.map((h) => h.kind), ['cancel']);
+});

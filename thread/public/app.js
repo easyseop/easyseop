@@ -264,7 +264,7 @@
   function viewHome(h) {
     const n = h.decisions.length + h.handoffs.length, sc = h.since;
     // 변경 목록도 요구사항이 단위다: 요구사항 한 줄(프로젝트 · 가장 눈여겨볼 변경 · 그 밖 몇 건), 펼치면 그 요구사항의 변경들. 묶음과 대표 변경은 core가 계산한다.
-    const change = (c) => `<li><a href="#task-${c.task_id}"><b>${esc(toMe(c.text))}</b><span class="clip" title="${esc(c.task_title)}">${esc(c.task_title)}</span></a><small>${nm(c.actor)} · ${when(c.at)}</small></li>`;
+    const change = (c) => `<li><a href="${c.task_id ? '#task-' + c.task_id : '#project-' + c.project.id}"><b>${esc(toMe(c.text))}</b><span class="clip" title="${esc(c.task_title || (c.requirement && c.requirement.title) || '')}">${esc(c.task_title || (c.requirement && c.requirement.title) || '')}</span></a><small>${nm(c.actor)} · ${when(c.at)}</small></li>`;
     const group = (g) => `<li><details class="chg lv-${g.level}"><summary><b class="clip" title="${esc(g.requirement.title)}">${esc(g.requirement.title)}</b>${when(g.at)}
         <span class="chg-sub clip"><span class="chg-proj">${esc(g.project.name)}</span><em>${esc(g.headline)}</em>${g.count > 1 ? ` <small>외 ${g.count - 1}건</small>` : ''}</span></summary>
         <ul class="feed">${g.changes.map(change).join('')}</ul></details></li>`;
