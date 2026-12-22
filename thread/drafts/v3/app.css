@@ -1101,3 +1101,6 @@ button.dc-donut:hover .d-bg { stroke: var(--rule-strong); }
 .brk-who { display: inline-flex; align-items: baseline; gap: 6px; font-size: 13px; white-space: nowrap; } .brk-who small { color: var(--ink-3); }
 .brk .req-note { margin: 4px 0 0 88px; }
 @media (max-width: 760px) { .brk-tasks, .brk .req-note { margin-left: 16px; } .brk-r, .brk-tasks li { grid-template-columns: auto minmax(0, 1fr); } .brk-n, .brk-who { grid-column: 2; } }
+
+/* 수정 중에도 쓰던 기록이 남아 있음을 알린다 */
+.rec-kept { font-size: 13px; font-weight: 600; color: var(--thread-ink); }

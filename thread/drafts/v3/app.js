@@ -156,6 +156,7 @@
       const rk = S.ui.recKeep;
       S.ui = rk && rk.rec && (rk.body || rk.evidence || rk.commit) ? { rec: true, recHero: false, body: rk.body, evidence: rk.evidence, commit: rk.commit, tp: rk.tp, tt: rk.tt, recBack: true } : {};
       await render();
+      if (S.ui.rec && S.flash && S.flash.lines) { S.flash.lines.push('작성하던 기록은 아래 기록 구역에 그대로 있습니다.'); paintFlash(); }
       if (S.ui.rec && S.task) { S.ui.cv = S.task.criteria_version; S.ui.rev = S.task.rev; S.ui.seenImpl = S.task.latest_impl; }
       window.scrollTo(0, 0);
     } catch (e) {
@@ -540,7 +541,7 @@
     // 순서는 사람이 정하는 순서다: 무엇을 남기나(종류·결과) → 내용과 근거 → 누구에게 넘기나 → 저장하면 무엇이 바뀌나 → 저장.
     // 생략 가능한 재확인 근거(코드 변경 번호, 시험 건수)는 접어 둔다. 값이 들어 있으면 펼친 채로 둔다.
     return `<form id="rec-form" class="form rec-form">
-      ${S.ui.recBack ? '<p class="note wide" role="status">수정 전에 작성하던 내용입니다. 종류와 인계는 변경된 업무 상태에 맞춰 다시 선택해 주세요.</p>' : ''}
+      ${S.ui.recBack ? '<p class="note wide" role="status">수정 전에 작성하던 내용입니다. 선택 항목은 변경된 업무 상태에 맞춰 초기화되었으니 확인한 뒤 저장해 주세요.</p>' : ''}
       <label ${kinds.length > 1 ? '' : 'hidden'}>종류<select id="r-kind" name="kind" data-act="rec-kind">${kinds.map(([v, l]) => `<option value="${v}" ${k === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>${k === 'impl' ? `<small class="hint">${fs0 && ['fail', 'redo'].includes(fs0.state) ? '수정 없이 검증만 다시 요청할 때는 종류를 ‘메모’로 선택해 주세요.' : '아직 구현 중이어서 메모만 남길 때는 종류를 ‘메모’로 선택해 주세요.'}</small>` : k === 'note' && later && built ? `<small class="hint">코드를 고쳤다면 ‘구현 완료 보고’로 선택해 주세요. 이 경우 ${esc(f3.label)}도 다시 받아야 합니다.</small>` : ''}</label>
       <fieldset class="verdict" ${needs ? '' : 'hidden'}><legend>결과</legend>
         <label class="radio"><input type="radio" name="outcome" id="r-pass" value="pass" ${oc === 'pass' ? 'checked' : ''} data-act="rec-outcome">${outWord(t, k, 'pass')}</label>
@@ -653,7 +654,7 @@
     const body = `${verify}
       <div class="task-grid">
         ${sect('spec', '업무 내용', specSum, '', specBody, openOf('spec', false))}
-        ${sect('records', `기록 <span class="num">${t.records.length}</span>`, recSum, S.ui.rec || editing || confirming ? '' : '<button class="btn sm" data-act="rec-open">기록 작성</button>', recBody, openOf('records', !!(S.ui.rec && !S.ui.recHero)) || !!(S.ui.rec && !S.ui.recHero))}
+        ${sect('records', `기록 <span class="num">${t.records.length}</span>`, recSum, editing || confirming ? (S.ui.recKeep ? '<span class="aside rec-kept">작성 중인 기록 보관됨</span>' : '') : S.ui.rec ? '' : '<button class="btn sm" data-act="rec-open">기록 작성</button>', recBody, openOf('records', !!(S.ui.rec && !S.ui.recHero)) || !!(S.ui.rec && !S.ui.recHero))}
       </div>`;
     const lead = editing ? editForm(t) : confirming ? confirmPanel(t)
       : (t.decision_open ? '' : (['blocked', 'hold'].includes(t.status) ? issueList + hero : hero + issueList)) + (S.ui.rec && S.ui.recHero ? `<section class="panel rec-panel" id="rec-here"><h2>결과 기록 및 인계</h2>${recordForm(t)}</section>` : '') + (t.decision ? decisionPanel(t) : '') + (t.decision_open ? issueList : '');
