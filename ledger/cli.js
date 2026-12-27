@@ -7,7 +7,7 @@ const store = require('./store');
 const { findTranscript, readTranscript } = require('./transcript');
 const { compute } = require('./compute');
 const { check } = require('./check');
-const { buildView, briefing } = require('./view');
+const { buildView, briefing, spokenLines } = require('./view');
 const { render } = require('./page');
 
 async function read() {
@@ -36,9 +36,13 @@ function build(ledger, until, out) {
   const model = compute(ledger, { until });
   const view = buildView(model, ledger);
   const text = briefing(view);
-  if (text.length > 5) throw new Error('짧은 보고가 다섯 문장을 넘습니다.');
+  if (text.length > 4) throw new Error('짧은 보고가 네 문장을 넘습니다.');
+  const page = render(view);
+  // 원장에 구어체 문장이 섞이면 페이지에 그대로 나온다. 만들기 전에 멈추고 알려 준다.
+  const spoken = spokenLines(page + text.join('<br>'));
+  if (spoken.length) throw new Error(`구어체 문장이 있습니다. 원장의 문장을 문어체로 고쳐 주세요.\n${spoken.join('\n')}`);
   fs.mkdirSync(out, { recursive: true });
-  fs.writeFileSync(path.join(out, 'index.html'), render(view));
+  fs.writeFileSync(path.join(out, 'index.html'), page);
   fs.writeFileSync(path.join(out, 'briefing.txt'), text.join(' ') + '\n');
   if (!until) store.rememberShown(model.guesses, model.asOf);
   console.log(text.join(' '));

@@ -1,6 +1,6 @@
 // 원장이 앞뒤가 맞는지 본다. 뜻이 맞는지는 볼 수 없다.
 'use strict';
-const { compute, isCancelled, KINDS, TYPES, CHECKERS } = require('./compute');
+const { compute, isCancelled, KINDS, TYPES, CHECKERS, STAGE_RULES, PLACES } = require('./compute');
 
 const VERDICTS = ['통과', '실패', '확인 못 함'];
 const LONG = 300;
@@ -92,6 +92,23 @@ function check(ledger) {
     bad(from, `새로 시작한 때(${m.at || '시각 없음'}): 새로 시작하라고 직접 하신 말의 줄(line)이 없습니다.`);
     if (from) bad(Date.parse(m.at) === Date.parse(from.at), `새로 시작한 때: 시각이 ${m.line}번째 줄의 말씀과 다릅니다.`);
   }
+  const goal = ledger.project?.goal;
+  if (goal) { time(goal.at, '목표'); bad(goal.text, '목표: 문장이 없습니다.'); }
+  // 단계의 상태는 계산한다. 원장에는 이름, 끝나는 기준, 속한 요구만 적는다.
+  const stages = ledger.project?.stages || [];
+  unique(stages, 'id', '단계');
+  for (const s of stages) {
+    const where = `단계 ${s.name || s.id}`;
+    time(s.at, where);
+    bad(s.name && STAGE_RULES.includes(s.by), `${where}: 이름이나 끝나는 기준(${STAGE_RULES.join(', ')})이 없습니다.`);
+    bad(!('state' in s), `${where}: 상태는 적지 않습니다. 계산합니다.`);
+    (s.reqs || []).forEach((id) => bad(reqs.has(id), `${where}: 요구 ${id} 이(가) 없습니다.`));
+    bad(s.by === '결정' ? choices.has(s.decision) : s.reqs?.length, `${where}: 기준이 되는 결정이나 요구가 없습니다.`);
+  }
+  if (stages.length) {
+    const placed = new Set(stages.flatMap((s) => s.reqs || []));
+    for (const r of ledger.requirements) bad(r.rule || r.previous || isCancelled(r) || placed.has(r.id), `${r.id}: 어느 단계에도 속하지 않았습니다.`);
+  }
   const mark = [...(ledger.project?.marks || [])].map((m) => m.at).sort().pop();
   for (const c of ledger.checks) {
     const where = `확인 기록 ${c.name}`;
@@ -155,6 +172,8 @@ function check(ledger) {
       `뽑은 요청 ${m.asks}건, 어디에도 이어지지 않은 요청 ${m.unlinked.asks.length}건, 요청을 뽑지 않았거나 답이 없는 말 ${m.unlinked.messages.length}건`,
       '  (AI가 요청으로 알아본 것만 센 수입니다. 알아보지 못한 요청은 나오지 않습니다.)',
       `지금의 요구 ${m.requirements.length}건(${byType(m.requirements)}): ${pairs(m.counts)}`,
+      `화면의 묶음: ${PLACES.map((p) => `${p} ${m.places[p].length}건`).join(', ')}`,
+      ...(m.stages.list.length ? [`단계: ${m.stages.list.map((x) => `${x.name} ${x.state}`).join(', ')}`] : []),
       `이전 방향의 요구 ${m.previous.all.length}건: 새 요구에 합친 것 ${m.previous.joined.length}건, 합쳤으나 확인할 기준을 정하지 못한 것 ${m.previous.pending.length}건, 따로 남긴 것 ${m.previous.kept.length}건, 뺀 것 ${m.previous.left.length}건`,
       `결과물 ${ledger.results.length}건, 확인 기록 ${ledger.checks.length}건, 결정 ${ledger.decisions.length}건(답 없이 열린 것 ${m.decisions.length}건, 답 없이 AI가 진행한 것 ${m.proceeded.length}건), AI가 짐작한 것 ${m.guesses.length}가지`,
     );
