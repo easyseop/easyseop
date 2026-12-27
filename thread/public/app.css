@@ -934,7 +934,7 @@ li.sg { background: none; border: 0; color: var(--ink); }
   .map-panel .map { -webkit-mask-image: linear-gradient(90deg, var(--black) calc(100% - 32px), transparent); mask-image: linear-gradient(90deg, var(--black) calc(100% - 32px), transparent); }
 }
 
-/* 2026-12-05 홈의 프로젝트 카드를 덜어 냈다(사용자: "너무 정신사납다").
+/* 2026-12-05 홈의 프로젝트 카드를 덜어 냈다(산만하다는 지적).
    카드가 답하는 물음은 둘뿐이다: 어디쯤 왔나, 내가 볼 것이 있나. 요구사항 하나하나의 상태는 프로젝트 화면의 몫이다.
    단계마다 막대 한 칸, 채워진 만큼이 끝난 요구사항. 지금 단계만 실 색. */
 .proj { display: grid; gap: 9px; }

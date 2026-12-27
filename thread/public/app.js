@@ -84,7 +84,7 @@
   const nameT = (u) => (u ? esc(u.name) + (twin(u) ? `<small class="tw">${esc(u.team)}</small>` : '') : '');
   function who(u, opt) {
     if (!u) return '<span class="who none">정해지지 않음</span>';
-    // 이름 앞의 머리글자 표시와 '나' 딱지는 두지 않는다(사용자: 불필요한 라벨·마크는 지운다). 나인 이름은 색으로만 구분하고, 낭독기에는 말로 알린다.
+    // 이름 앞의 머리글자 표시와 '나' 딱지는 두지 않는다(필요 없는 표시는 지우기로 했다). 나인 이름은 색으로만 구분하고, 낭독기에는 말로 알린다.
     const mine = u.id === S.viewer ? ' is-me' : '', me = u.id === S.viewer ? '<span class="sr"> (나)</span>' : '';
     const kind = u.kind === 'ai' ? '<span class="sr">AI </span>' : '';
     if (opt === 'mini') return `<span class="who mini${mine}" title="${esc(u.name)} · ${esc(u.team)}">${kind}<b>${esc(u.name)}</b>${twin(u) ? `<small class="tw">${esc(u.team)}</small>` : `<span class="sr">${esc(u.team)}</span>`}${me}</span>`;

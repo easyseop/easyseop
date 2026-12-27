@@ -104,7 +104,7 @@
 
 ## 5. `core.js`
 
-**이번 작업에서는 고치지 않았다.** 작업 전 사본(`build/before/core.js`)과 바이트 단위로 같다. (오늘 밤 앞서 더해진 읽기 전용 계산 — `projectView`의 요구사항별 `stages`, `done_at`, 프로젝트의 `pace` — 은 그대로 쓰고 있다.) 접힌 중간 목표에서 남길 요구사항을 고르는 일, 요구사항 줄의 "다음에 움직일 사람" 모으기, 이상 줄 만들기는 모두 `core.js`가 이미 돌려주는 값(`status`, `failing`, `redo`, `blocked_reason`, `next_owner`, `stages`)을 화면에서 늘어놓은 것이고 규칙을 새로 만들지 않았다.
+**이번 작업에서는 고치지 않았다.** 작업 전 사본(`build/before/core.js`)과 바이트 단위로 같다. (앞서 더해진 읽기 전용 계산 — `projectView`의 요구사항별 `stages`, `done_at`, 프로젝트의 `pace` — 은 그대로 쓰고 있다.) 접힌 중간 목표에서 남길 요구사항을 고르는 일, 요구사항 줄의 "다음에 움직일 사람" 모으기, 이상 줄 만들기는 모두 `core.js`가 이미 돌려주는 값(`status`, `failing`, `redo`, `blocked_reason`, `next_owner`, `stages`)을 화면에서 늘어놓은 것이고 규칙을 새로 만들지 않았다.
 
 ## 6. 못 끝낸 것 · 확인하지 못한 것 · 약한 곳
 
