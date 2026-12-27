@@ -44,6 +44,20 @@ function commitTimes(refs) {
   return times;
 }
 
+// 저장소의 모든 변경본과 그것이 건드린 파일. 확인 뒤에 같은 파일이 바뀌었는지 세는 데 쓴다.
+function commits() {
+  return git('log', '--format=%x01%h %cI', '--name-only', 'HEAD').split('\x01').filter(Boolean).map((block) => {
+    const [head, ...files] = block.split('\n').filter(Boolean);
+    const [commit, at] = head.split(' ');
+    return { commit, at: new Date(at).toISOString(), files };
+  });
+}
+// 결과물의 내용이 이미 변경본으로 저장됐으면 그 번호. 아직 고치는 중이거나 저장소 밖이면 없다.
+function savedAs(where) {
+  if (!where || git('status', '--porcelain', '--', where)) return null;
+  return git('log', '-1', '--format=%h', '--', where) || null;
+}
+
 function load() {
   const ledger = {
     project: readJson('project.json'),
@@ -56,9 +70,12 @@ function load() {
     decisions: readLines('decisions.jsonl'),
     guesses: readLines('guesses.jsonl'),
     agents: readLines('agents.jsonl'),
+    comparisons: readLines('comparisons.jsonl'),
+    commits: commits(),
+    unpushed: git('remote') ? git('log', '--format=%h', 'HEAD', '--not', '--remotes').split('\n').filter(Boolean).length : 0,
   };
   const times = commitTimes([...ledger.results.map((r) => r.commit), ...ledger.checks.map((c) => c.commit)]);
-  ledger.results = ledger.results.map((r) => ({ ...r, at: r.commit ? times[r.commit] : r.at }));
+  ledger.results = ledger.results.map((r) => ({ ...r, at: r.commit ? times[r.commit] : r.at, ...(r.commit ? {} : { saved_as: savedAs(r.path) }) }));
   ledger.checks = ledger.checks.map((c) => ({ ...c, commit_at: c.commit ? times[c.commit] : null }));
   return ledger;
 }

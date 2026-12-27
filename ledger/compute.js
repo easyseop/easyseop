@@ -1,7 +1,7 @@
 // 상태 계산. 파일도 시계도 읽지 않는 순수 함수만 둔다. 상태는 어디에도 저장하지 않는다.
 'use strict';
 
-const STATES = ['확인됨', '재확인 필요', '확인 실패', '보고만 있음', '시작 전', '뒤로 미룸', '지키는 중', '어긴 기록 있음', '취소됨'];
+const STATES = ['확인됨', '재확인 필요', '확인 실패', '보고만 있음', '시작 전', '뒤로 미룸', '어긴 기록 있음', '찾지 못함', '확인하지 않음', '취소됨'];
 const VALIDITY = { valid: '유효', changed: '이후 변경 있음', old: '이전 기준', unable: '확인 못 함', outrun: '더 새것의 판정이 있음' };
 const KINDS = ['요구', '변경', '결정', '질문', '진행 신호', '참고 자료'];
 const TYPES = ['제품', '문서', '방식'];
@@ -10,6 +10,8 @@ const NEEDS_ASKS = new Set(['요구', '변경']);
 // 만든 쪽의 확인은 확인으로 세지 않는다.
 const CHECKERS = ['다른 AI', '소유자', '실제 사용자'];
 const VISIT_GAP_HOURS = 3;
+// 글과 시험이 바뀐 것은 화면과 규칙이 바뀐 것으로 세지 않는다.
+const isCode = (f) => !/\.(md|txt)$|(^|\/)tests?\//.test(f);
 
 const ms = (t) => Date.parse(t);
 const byTime = (a, b) => ms(a.at) - ms(b.at);
@@ -34,84 +36,101 @@ function cut(ledger, until) {
     asks: (ledger.asks || []).filter((a) => lines.has(a.line)),
     requirements: ledger.requirements
       .map((r) => ({
-        ...drop(r, 'cancelled', 'restored', 'previous', 'deferred'),
+        ...drop(r, 'cancelled', 'restored', 'previous', 'deferred', 'looked'),
         versions: r.versions.filter(seen).map((v) => ({ ...v, wording: only(v.wording) })),
         reports: only(r.reports), notes: only(r.notes), broken: only(r.broken),
       }))
-      .filter((r) => r.versions.length),
+      .filter((r) => r.versions.length)
+      // 그때 아직 이전 것이 아니던 요구를 이어 온 것처럼 보이지 않는다.
+      .map((r, _, list) => {
+        const past = (id) => list.some((x) => x.id === id && x.previous);
+        return { ...r, continues: (r.continues || []).filter(past), pending: (r.pending || []).filter((p) => past(p.id)) };
+      }),
     results: ledger.results.filter(seen),
     checks: ledger.checks.filter(seen),
-    decisions: ledger.decisions.filter(seen).map((d) => ({ ...drop(d, 'answer', 'previous', 'acted'), later: only(d.later) })),
+    decisions: ledger.decisions.filter(seen).map((d) => ({ ...drop(d, 'answer', 'previous', 'acted', 'proceeded'), later: only(d.later) })),
     guesses: only(ledger.guesses).map((g) => drop(g, 'answer')),
+    comparisons: only(ledger.comparisons),
+    commits: only(ledger.commits),
+    past: true,
   };
 }
 
-// 한 판에 대한 확인을 확인한 쪽과 방법마다 따로 본다.
-// 더 새로운 변경본의 판정이 이기고, 같은 변경본이면 나중 판정이 이긴다.
-// 확인한 쪽이 다르면 서로의 판정을 덮지 않는다. 직접 하신 "아니다"는 직접 푸실 때까지 남는다.
+// 확인을 확인한 쪽과 방법마다 한 줄로 세운다. 판이 바뀌어도 줄은 이어진다.
+// 뒤 판의 판정이 이기고, 같은 판이면 더 새로운 변경본의 판정이 이긴다.
+// 같은 변경본을 두고 판정이 갈리면 나중 것이 이기지 않는다. 엇갈린 채로 둔다.
 function standing(checks) {
-  const tracks = new Map();
-  for (const c of [...checks].sort(byTarget)) {
+  const lanes = new Map();
+  for (const c of [...checks].sort((a, b) => a.version - b.version || byTarget(a, b))) {
     const key = `${c.who}/${c.aspect}`;
-    tracks.set(key, [...(tracks.get(key) || []), c]);
+    lanes.set(key, [...(lanes.get(key) || []), c]);
   }
-  const latest = [...tracks.values()].map(last);
-  const failed = latest.filter((c) => c.verdict === '실패').sort(byTime);
-  const passed = latest.filter((c) => c.verdict === '통과').sort(byTime);
-  let streak = 0;
-  for (const list of tracks.values()) {
-    let n = 0;
-    for (const c of [...list].reverse()) { if (c.verdict !== '실패') break; n += 1; }
-    streak = Math.max(streak, n);
-  }
-  const passedBy = CHECKERS.filter((w) => passed.some((c) => c.who === w) && !failed.some((c) => c.who === w));
-  const failedBy = CHECKERS.filter((w) => failed.some((c) => c.who === w));
-  return { latest, failed, passed, streak, passedBy, failedBy, split: passedBy.length > 0 && failedBy.length > 0, failures: checks.filter((c) => c.verdict === '실패').length };
+  const heads = [...lanes.values()].map((list) => {
+    const end = last(list);
+    const same = list.filter((c) => c.commit && c.commit === end.commit && c.version === end.version);
+    const torn = same.some((c) => c.verdict !== end.verdict);
+    const head = torn ? last(same.filter((c) => c.verdict === '실패')) : end;
+    let streak = 0;
+    for (const c of [...list].reverse()) { if (c.verdict !== '실패' && !(torn && same.includes(c))) break; if (c.verdict === '실패') streak += 1; }
+    return { ...head, streak, torn };
+  });
+  const pick = (verdict) => heads.filter((c) => c.verdict === verdict).sort(byTime);
+  return { heads, failed: pick('실패'), passed: pick('통과') };
 }
 
 const isCancelled = (r) => Boolean(r.cancelled && !(r.restored && ms(r.restored.at) > ms(r.cancelled.at)));
 
-function requirementState(req, results, checks) {
+// 이 요구의 결과물이 건드린 파일이 그 확인 뒤에 몇 번 바뀌었는가
+function laterChanges(mine, commits, check) {
+  const files = new Set(commits.filter((c) => mine.some((r) => r.commit === c.commit)).flatMap((c) => c.files.filter(isCode)));
+  return commits.filter((c) => c.commit !== check.commit && ms(c.at) > seenAt(check) && c.files.some((f) => files.has(f))).length;
+}
+
+function requirementState(req, results, checks, commits = []) {
   const version = last(req.versions);
   const mine = results.filter((r) => r.reqs.includes(req.id)).sort(byTime);
   const all = checks
     .filter((c) => CHECKERS.includes(c.who))
-    .flatMap((c) => c.covers.filter((x) => x.req === req.id).map((x) => ({ ...c, version: x.v, verdict: x.verdict || c.verdict, reason: x.reason || c.reason })))
+    .flatMap((c) => c.covers.filter((x) => x.req === req.id).map((x) => ({ ...c, version: x.v, verdict: x.verdict || c.verdict, reason: x.reason || (x.verdict && x.verdict !== c.verdict ? undefined : c.reason), not_seen: x.not_seen || c.not_seen })))
     .sort(byTime);
   const judged = all.filter((c) => c.verdict !== '확인 못 함');
-  const now = standing(judged.filter((c) => c.version === version.n));
+  const { heads, failed, passed } = standing(judged);
+  const current = (c) => c.version === version.n;
+  // 직접 하신 "아니다"는 판이 바뀌어도 직접 푸실 때까지 실패다. AI의 실패는 앞 판의 것으로 따로 남는다.
+  const now = { failed: failed.filter((c) => current(c) || c.who === '소유자'), passed: passed.filter(current) };
+  const carried = failed.filter((c) => !now.failed.includes(c));
   const history = all.map((c) => {
     // 무엇을 보고 확인했는지가 기준이다. 확인하는 도중에 바뀐 것도 "이후 변경"이다.
     const after = mine.filter((r) => ms(r.at) > seenAt(c) && !(r.commit && r.commit === c.commit));
     let validity = VALIDITY.valid;
     if (c.verdict === '확인 못 함') validity = VALIDITY.unable;
     else if (c.version !== version.n) validity = VALIDITY.old;
-    else if (now.latest.some((l) => l.who === c.who && l.aspect === c.aspect && seenAt(l) > seenAt(c) && ms(l.at) < ms(c.at))) validity = VALIDITY.outrun;
+    else if (heads.some((l) => current(l) && l.who === c.who && l.aspect === c.aspect && seenAt(l) > seenAt(c) && ms(l.at) < ms(c.at))) validity = VALIDITY.outrun;
     else if (after.length) validity = VALIDITY.changed;
     return { ...c, validity, after };
   });
-  const rich = (c) => c && history.find((h) => h.at === c.at && h.aspect === c.aspect && h.who === c.who);
-
-  // 판정이 있었던 가장 가까운 앞 판. 그 판이 전체로 통과였는지 실패였는지를 본다.
-  const beforeN = last(judged.filter((c) => c.version !== version.n).map((c) => c.version).sort((a, b) => a - b));
-  const before = beforeN === undefined ? null : standing(judged.filter((c) => c.version === beforeN));
-  const untouched = !now.latest.length;
-  const wasPassed = untouched && before && before.passed.length > 0 && !before.failed.length;
-  // 뜻이 바뀌어도 앞 판의 실패를 지우지 않는다.
-  const carried = untouched && before && before.failed.length ? { failures: before.failures, streak: before.streak, by: before.failedBy, check: rich(last(before.failed)) } : null;
+  const rich = (c) => c && { ...history.find((h) => h.at === c.at && h.aspect === c.aspect && h.who === c.who && h.verdict === c.verdict), streak: c.streak, torn: c.torn };
+  // 앞 판에서 전부 통과했고 새 판은 아무도 보지 않았을 때만 "다시 확인"이다.
+  const wasPassed = !now.failed.length && !now.passed.length && !carried.length && passed.length > 0;
 
   const finished = mine.filter((r) => !(r.partial || []).includes(req.id));
+  // 늘 지킬 규칙: 다른 쪽의 확인에서 통과하지 못했으면 그것도 어긴 기록이다. 아무도 찾아보지 않았으면 그렇게 말한다.
+  const broken = req.rule ? [...(req.broken || []), ...judged.filter((c) => c.verdict === '실패').map((c) => ({ at: c.at, what: c.reason || '확인에서 통과하지 못했습니다.', by: c.who }))].sort(byTime) : [];
+  const clean = req.rule ? last(judged.filter((c) => c.verdict === '통과')) : null;
+  const looked = req.looked || (clean ? { at: clean.at, who: clean.who, what: clean.name } : null);
   let state;
   if (isCancelled(req)) state = '취소됨';
-  else if (req.rule) state = (req.broken || []).length ? '어긴 기록 있음' : '지키는 중';
+  else if (req.rule) state = broken.length ? '어긴 기록 있음' : looked ? '찾지 못함' : '확인하지 않음';
   else if (now.failed.length) state = '확인 실패';
-  else if (now.passed.length) state = '확인됨';
+  else if (now.passed.length && !carried.length) state = '확인됨';
   else if (wasPassed) state = '재확인 필요';
   else if (req.deferred) state = '뒤로 미룸';
   else if (finished.length || (req.reports || []).length) state = '보고만 있음';
   else state = '시작 전';
 
-  const decisive = rich(last(now.failed) || last(now.passed) || (state === '재확인 필요' ? last(before.passed) : null)) || null;
+  const decisive = rich(last(now.failed) || last(now.passed) || (state === '재확인 필요' ? last(passed) : null)) || null;
+  const since = passed.length ? [...passed].sort(byTarget).pop() : null;
+  const between = decisive ? req.versions.filter((v) => v.n > decisive.version) : [];
   return {
     ...req,
     type: req.type || '제품',
@@ -126,14 +145,22 @@ function requirementState(req, results, checks) {
     passes: now.passed.map(rich),
     fails: now.failed.map(rich),
     changedAfter: decisive ? decisive.after : [],
+    // 이어 적지 않은 변경도 있다. 같은 파일이 뒤에 바뀐 횟수는 git에서 센다. 파일 단위의 신호일 뿐이다.
+    fileChanges: since && ['확인됨', '재확인 필요'].includes(state) ? laterChanges(mine, commits, since) : 0,
     fixedAfterFailure: state === '확인 실패' && now.failed.every((c) => rich(c).after.length > 0),
-    failures: now.failed.length ? now.streak : 0,
-    carried,
-    split: now.split,
-    checkedBy: now.passedBy,
-    rejectedBy: now.failedBy,
+    streak: Math.max(0, ...now.failed.map((c) => c.streak)),
+    carried: carried.map(rich),
+    broken,
+    looked,
+    // 확인이 엇갈리는 두 가지: 확인한 쪽이 다르거나, 같은 변경본을 두고 판정이 다르다.
+    split: now.failed.some((c) => c.torn) || (now.failed.length > 0 && now.passed.some((p) => now.failed.every((f) => f.who !== p.who))),
+    checkedBy: CHECKERS.filter((w) => now.passed.some((c) => c.who === w) && !now.failed.some((c) => c.who === w)),
+    rejectedBy: CHECKERS.filter((w) => now.failed.some((c) => c.who === w)),
+    // 통과했어도 그 전에 몇 번 통과하지 못했는지를 지우지 않는다.
+    failures: judged.filter((c) => c.verdict === '실패').length,
+    meaningChanged: between.some((v) => v.change === '바꿈'),
     // 기능만 통과한 것을 화면까지 본 것처럼 말하지 않는다.
-    screenUnseen: now.passed.length > 0 && !now.latest.some((c) => c.aspect === '화면'),
+    screenUnseen: now.passed.length > 0 && !heads.some((c) => current(c) && c.aspect === '화면'),
   };
 }
 
@@ -145,7 +172,7 @@ function states(ledger) {
   const fresh = (list) => (mark ? list.filter((x) => ms(x.at) > ms(mark.at)) : list);
   const results = fresh(ledger.results);
   const checks = fresh(ledger.checks);
-  return ledger.requirements.map((r) => (r.previous ? requirementState(r, ledger.results, ledger.checks) : requirementState(r, results, checks)));
+  return ledger.requirements.map((r) => (r.previous ? requirementState(r, ledger.results, ledger.checks, ledger.commits) : requirementState(r, results, checks, ledger.commits)));
 }
 
 // 요청 하나하나가 어디에 이어졌는지 본다. 말 한 건에 요청이 여럿이면 따로 센다.
@@ -172,8 +199,8 @@ function previousVisit(messages, gapHours = VISIT_GAP_HOURS) {
 }
 
 // since 뒤에 AI 쪽에서 달라진 것. 직접 하신 말과 답은 달라진 것에 넣지 않고 따로 돌려준다.
-function changesSince(ledger, active, since) {
-  const later = (x) => Boolean(x) && ms(x.at) > ms(since);
+function changesSince(ledger, active, since, until) {
+  const later = (x) => Boolean(x) && ms(x.at) > ms(since) && (!until || ms(x.at) <= ms(until));
   const ids = new Set(active.map((r) => r.id));
   const results = ledger.results.filter((r) => later(r) && r.reqs.some((id) => ids.has(id))).sort(byTime).reverse();
   const isSeen = (r) => ledger.checks.some((c) => CHECKERS.includes(c.who) && seenAt(c) >= ms(r.at) && c.covers.some((x) => r.reqs.includes(x.req)));
@@ -190,15 +217,19 @@ function compute(full, options = {}) {
   const all = states(ledger);
   const active = all.filter((r) => !r.previous && r.state !== '취소됨');
   const previous = all.filter((r) => r.previous && r.state !== '취소됨');
-  const continued = new Set(active.flatMap((r) => r.continues || []));
+  const joined = new Set(active.flatMap((r) => r.continues || []));
+  // 이어 가기로 했으나 새 요구의 통과 기준에 다 들어가지 않은 것. 새 요구가 통과해도 이것까지 됐다는 뜻이 아니다.
+  const pending = new Set(active.flatMap((r) => (r.pending || []).map((p) => p.id)));
 
   // 같은 방법의 확인에서 거듭 통과하지 못하면 방식을 바꿀지 묻는다. 여럿이면 한 번에 묻는다.
-  const repeated = active.filter((r) => r.failures >= 2 || (r.carried && r.carried.streak >= 2));
-  const again = repeated.length ? [{ type: '거듭 실패', id: 'repeated', at: repeated.map((r) => (r.decisive || r.carried.check).at).sort()[0], requirements: repeated }] : [];
-  const open = ledger.decisions.filter((d) => !d.answer && !d.previous).sort(byTime).map((d) => ({ type: '결정', ...d }));
-  // 답이 없으면 멈추는 것, 거듭 통과하지 못한 것, 답이 없어도 정해진 대로 가는 것 순서
+  const repeated = active.filter((r) => !r.rule && (r.streak >= 2 || r.carried.some((c) => c.streak >= 2)));
+  const again = repeated.length ? [{ type: '거듭 실패', id: 'repeated', at: repeated.map((r) => (r.decisive || r.carried[0]).at).sort()[0], requirements: repeated }] : [];
+  const open = ledger.decisions.filter((d) => !d.answer && !d.previous && !d.proceeded).sort(byTime).map((d) => ({ type: '결정', ...d }));
+  // 순위를 적은 것이 맨 앞이다. 그다음은 답이 없으면 멈추는 것, 거듭 통과하지 못한 것, 답이 없어도 정해진 대로 가는 것 순서
   const waits = (d) => Boolean(d.blocks && !d.if_none);
-  const decisions = [...open.filter(waits), ...again, ...open.filter((d) => !waits(d))];
+  const ranked = open.filter((d) => d.rank).sort((a, b) => a.rank - b.rank);
+  const others = open.filter((d) => !d.rank);
+  const decisions = [...ranked, ...others.filter(waits), ...again, ...others.filter((d) => !waits(d))];
 
   const messages = [...ledger.messages].sort(byTime);
   const since = messages.length ? last(messages).at : null;
@@ -209,14 +240,25 @@ function compute(full, options = {}) {
     asOf: options.until || full.source?.read_at || null,
     since,
     changes: since ? changesSince(ledger, active, since) : { checks: [], results: [], answers: [], requirements: [] },
-    wide: wide && ms(wide.at) < ms(since) ? { ...wide, ...changesSince(ledger, active, wide.at) } : null,
+    wide: wide && ms(wide.at) < ms(since) ? { ...wide, ...changesSince(ledger, active, wide.at, since) } : null,
     mark,
     requirements: active,
     counts: Object.fromEntries(STATES.map((s) => [s, (s === '취소됨' ? all : active).filter((r) => r.state === s).length])),
     cancelled: all.filter((r) => r.state === '취소됨'),
-    previous: { all: previous, continued: previous.filter((r) => continued.has(r.id)), left: previous.filter((r) => !continued.has(r.id)) },
+    previous: {
+      all: previous,
+      joined: previous.filter((r) => joined.has(r.id) && !pending.has(r.id)),
+      pending: previous.filter((r) => pending.has(r.id)),
+      left: previous.filter((r) => !joined.has(r.id) && !pending.has(r.id)),
+    },
     byId: new Map(all.map((r) => [r.id, r])),
     decisions,
+    // 답을 받지 못한 채 AI가 진행한 것
+    proceeded: ledger.decisions.filter((d) => d.proceeded && !d.answer),
+    // 만들지 않은 쪽이 원문과 견준 가장 최근의 결과. 없으면 견준 적이 없는 것이다.
+    comparison: last([...(ledger.comparisons || [])].sort(byTime)) || null,
+    // 올리지 못한 변경본의 수. 거슬러 볼 때는 알 수 없다.
+    unpushed: ledger.past ? 0 : ledger.unpushed || 0,
     guesses: (ledger.guesses || []).filter((g) => !g.answer),
     messages: ledger.messages.length,
     asks: (ledger.asks || []).length,

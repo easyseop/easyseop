@@ -67,6 +67,11 @@ function check(ledger) {
       const old = ledger.requirements.find((x) => x.id === id);
       bad(old && old.previous, `${r.id}: 이어 온 요구 ${id} 이(가) 이전 방향에 없습니다.`);
     });
+    (r.pending || []).forEach((p) => {
+      bad((r.continues || []).includes(p.id), `${r.id}: 아직 조건에 넣지 못한 요구 ${p.id} 이(가) 이어 온 요구에 없습니다.`);
+      bad(p.what, `${r.id}: ${p.id}의 무엇을 조건에 넣지 못했는지 없습니다.`);
+    });
+    bad(!r.looked || (r.rule && r.looked.who && r.looked.what && r.looked.at), `${r.id}: 어긴 기록을 누가, 언제, 무엇에서 찾아봤는지 적어 주세요.`);
   }
 
   for (const r of ledger.results) {
@@ -74,9 +79,11 @@ function check(ledger) {
     bad(r.at, `${where}: 변경본이 저장소에 없거나 시각이 없습니다.`);
     bad(r.name && ['문서', '변경'].includes(r.kind), `${where}: 이름이나 종류가 없습니다.`);
     r.reqs.forEach((id) => bad(reqs.has(id), `${where}: 요구 ${id} 이(가) 없습니다.`));
+    bad(r.commit || !r.saved_as, `${where}: 이미 변경본 ${r.saved_as}(으)로 저장됐는데 적혀 있지 않습니다. at 대신 commit 을 적어 주세요.`);
     (r.partial || []).forEach((id) => bad(r.reqs.includes(id), `${where}: 일부만 된 요구 ${id} 이(가) 결과물의 요구에 없습니다.`));
   }
 
+  const mark = [...(ledger.project?.marks || [])].map((m) => m.at).sort().pop();
   for (const c of ledger.checks) {
     const where = `확인 기록 ${c.name}`;
     time(c.at, where);
@@ -92,6 +99,9 @@ function check(ledger) {
       const r = ledger.requirements.find((q) => q.id === x.req);
       const v = r && r.versions.find((q) => q.n === x.v);
       bad(v, `${where}: 요구 ${x.req}의 ${x.v}판이 없습니다.`);
+      // 통과는 무엇을 보지 않았는지와 함께 적는다. 이 규칙이 생기기 전의 기록은 화면이 "적혀 있지 않음"이라고 말한다.
+      const passes = (x.verdict || c.verdict) === '통과' && c.who !== '소유자';
+      bad(!passes || !mark || c.at <= mark || (x.not_seen || []).length, `${where}: 요구 ${x.req}의 통과에 보지 않은 것이 적혀 있지 않습니다(not_seen).`);
       if (v) bad(v.at <= c.at, `${where}: 요구 ${x.req}의 ${x.v}판보다 먼저 확인했습니다.`);
     });
   }
@@ -102,10 +112,18 @@ function check(ledger) {
     bad(d.question, `${where}: 질문이 없습니다.`);
     bad((d.options || []).length >= 2 && d.options.every((o) => o.name && o.effect), `${where}: 고르실 답과 각각의 결과가 없습니다.`);
     bad((d.options || []).some((o) => o.name === d.recommended) && d.why, `${where}: 권하는 답이나 까닭이 없습니다.`);
+    bad(d.name, `${where}: 답하실 때 부를 짧은 이름이 없습니다.`);
+    bad(!d.answer || (d.options || []).some((o) => o.name === d.answer.choice), `${where}: 답(${d.answer?.choice || '없음'})이 고르실 답 가운데 없습니다. answer.choice 에 선택지의 이름을 적어 주세요.`);
+    bad(!d.proceeded || (d.proceeded.at && d.proceeded.text), `${where}: 답 없이 언제 무엇을 했는지 없습니다.`);
     if (d.answer) { said(d.answer.line, where); bad(d.answer.at > d.at, `${where}: 답이 질문보다 이릅니다.`); }
     (d.later || []).forEach((a) => said(a.line, where));
   }
   for (const g of ledger.guesses || []) { time(g.at, '짐작한 것'); bad(g.text, '짐작한 것에 문장이 없습니다.'); if (g.answer) said(g.answer.line, '짐작한 것'); }
+
+  for (const x of ledger.comparisons || []) {
+    time(x.at, '원문과 견준 결과');
+    bad(CHECKERS.includes(x.who) && x.asks > 0 && x.missing >= 0 && x.source, '원문과 견준 결과에 견준 쪽, 견준 수, 빠진 수, 출처가 있어야 합니다.');
+  }
 
   const out = [];
   if (!errors.length) {
@@ -114,11 +132,11 @@ function check(ledger) {
     const byType = (list) => TYPES.map((t) => `${t} ${list.filter((r) => r.type === t).length}건`).join(', ');
     out.push(
       `하신 말 ${m.messages}건: ${pairs(m.kinds)}, 갈래 없음 ${m.unclassified.length}건`,
-      `뽑은 요청 ${m.asks}개, 어디에도 이어지지 않은 요청 ${m.unlinked.asks.length}개, 요청을 뽑지 않았거나 답이 없는 말 ${m.unlinked.messages.length}건`,
+      `뽑은 요청 ${m.asks}건, 어디에도 이어지지 않은 요청 ${m.unlinked.asks.length}건, 요청을 뽑지 않았거나 답이 없는 말 ${m.unlinked.messages.length}건`,
       '  (AI가 요청으로 알아본 것만 센 수입니다. 알아보지 못한 요청은 나오지 않습니다.)',
       `지금의 요구 ${m.requirements.length}건(${byType(m.requirements)}): ${pairs(m.counts)}`,
-      `이전 방향의 요구 ${m.previous.all.length}건: 이어 간 것 ${m.previous.continued.length}건, 더 하지 않기로 한 것 ${m.previous.left.length}건`,
-      `결과물 ${ledger.results.length}건, 확인 기록 ${ledger.checks.length}건, 결정 ${ledger.decisions.length}건(답 없이 열린 것 ${m.decisions.length}건), AI가 짐작한 것 ${m.guesses.length}가지`,
+      `이전 방향의 요구 ${m.previous.all.length}건: 새 요구에 합친 것 ${m.previous.joined.length}건, 합쳤으나 조건에 다 넣지 못한 것 ${m.previous.pending.length}건, AI가 뺀 것 ${m.previous.left.length}건`,
+      `결과물 ${ledger.results.length}건, 확인 기록 ${ledger.checks.length}건, 결정 ${ledger.decisions.length}건(답 없이 열린 것 ${m.decisions.length}건, 답 없이 AI가 진행한 것 ${m.proceeded.length}건), AI가 짐작한 것 ${m.guesses.length}가지`,
     );
   }
   return { errors, lines: out };
