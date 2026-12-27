@@ -21,7 +21,7 @@ async function read() {
   store.writeLines('messages.jsonl', [...known.values()].sort((a, b) => a.line - b.line));
   store.writeLines('agents.jsonl', found.agents);
   store.writeJson('source.json', { read_at: new Date().toISOString(), unreadable_lines: found.unreadable });
-  console.log(`소유자의 말 ${known.size}건(새로 더한 것 ${added.length}건), 맡긴 일 ${found.agents.length}건을 읽었습니다. 읽지 못한 줄은 ${found.unreadable}줄입니다.`);
+  console.log(`하신 말 ${known.size}건(새로 더한 것 ${added.length}건), 맡긴 일 ${found.agents.length}건을 읽었습니다. 읽지 못한 줄은 ${found.unreadable}줄입니다.`);
 }
 
 // 날짜만 주면 한국 시각으로 그날 끝까지로 본다.

@@ -49,10 +49,12 @@ function load() {
     project: readJson('project.json'),
     source: readJson('source.json'),
     messages: readLines('messages.jsonl'),
+    asks: readLines('asks.jsonl'),
     requirements: readLines('requirements.jsonl'),
     results: readLines('results.jsonl'),
     checks: readLines('checks.jsonl'),
     decisions: readLines('decisions.jsonl'),
+    guesses: readLines('guesses.jsonl'),
     agents: readLines('agents.jsonl'),
   };
   const times = commitTimes([...ledger.results.map((r) => r.commit), ...ledger.checks.map((c) => c.commit)]);
