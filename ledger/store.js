@@ -71,6 +71,7 @@ function load() {
     guesses: readLines('guesses.jsonl'),
     agents: readLines('agents.jsonl'),
     comparisons: readLines('comparisons.jsonl'),
+    shown: readLines('shown.jsonl'),
     commits: commits(),
     unpushed: git('remote') ? git('log', '--format=%h', 'HEAD', '--not', '--remotes').split('\n').filter(Boolean).length : 0,
   };
@@ -80,4 +81,12 @@ function load() {
   return ledger;
 }
 
-module.exports = { REPO, DATA, file, git, assertPrivate, readLines, writeLines, readJson, writeJson, load };
+// 화면에서 "맞습니까?"로 여쭌 것을 적어 둔다. 답 없이 원장에서 사라지면 검사가 알려 준다.
+function rememberShown(guesses, at) {
+  const list = readLines('shown.jsonl');
+  const known = new Set(list.map((x) => x.id));
+  const added = guesses.filter((g) => !known.has(g.id)).map((g) => ({ id: g.id, at, text: g.text }));
+  if (added.length) writeLines('shown.jsonl', [...list, ...added]);
+}
+
+module.exports = { rememberShown, REPO, DATA, file, git, assertPrivate, readLines, writeLines, readJson, writeJson, load };

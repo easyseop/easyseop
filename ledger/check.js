@@ -71,6 +71,9 @@ function check(ledger) {
       bad((r.continues || []).includes(p.id), `${r.id}: 아직 조건에 넣지 못한 요구 ${p.id} 이(가) 이어 온 요구에 없습니다.`);
       bad(p.what, `${r.id}: ${p.id}의 무엇을 조건에 넣지 못했는지 없습니다.`);
     });
+    // 뺀 요구에는 하나하나 까닭이 있어야 하고, 남긴 요구는 지금의 요구로 이어져야 한다.
+    if (r.kept) bad(ledger.requirements.some((x) => !x.previous && (x.continues || []).includes(r.id)), `${r.id}: 남기기로 한 요구가 지금의 요구로 이어지지 않았습니다.`);
+    else if (r.previous) bad(r.dropped || ledger.requirements.some((x) => (x.continues || []).includes(r.id)), `${r.id}: 이전 요구를 뺀 까닭(dropped)이 없습니다.`);
     bad(!r.looked || (r.rule && r.looked.who && r.looked.what && r.looked.at), `${r.id}: 어긴 기록을 누가, 언제, 무엇에서 찾아봤는지 적어 주세요.`);
   }
 
@@ -83,6 +86,12 @@ function check(ledger) {
     (r.partial || []).forEach((id) => bad(r.reqs.includes(id), `${where}: 일부만 된 요구 ${id} 이(가) 결과물의 요구에 없습니다.`));
   }
 
+  // 새로 시작한 때는 직접 하신 말에서만 나온다. 아니면 실패가 말없이 옛것이 된다.
+  for (const m of ledger.project?.marks || []) {
+    const from = ledger.messages.find((x) => x.line === m.line);
+    bad(from, `새로 시작한 때(${m.at || '시각 없음'}): 새로 시작하라고 직접 하신 말의 줄(line)이 없습니다.`);
+    if (from) bad(Date.parse(m.at) === Date.parse(from.at), `새로 시작한 때: 시각이 ${m.line}번째 줄의 말씀과 다릅니다.`);
+  }
   const mark = [...(ledger.project?.marks || [])].map((m) => m.at).sort().pop();
   for (const c of ledger.checks) {
     const where = `확인 기록 ${c.name}`;
@@ -117,8 +126,19 @@ function check(ledger) {
     bad(!d.proceeded || (d.proceeded.at && d.proceeded.text), `${where}: 답 없이 언제 무엇을 했는지 없습니다.`);
     if (d.answer) { said(d.answer.line, where); bad(d.answer.at > d.at, `${where}: 답이 질문보다 이릅니다.`); }
     (d.later || []).forEach((a) => said(a.line, where));
+    bad(!d.status || (d.answer && d.status.at && d.status.text), `${where}: 진행 상황에는 답과 시각, 문장이 있어야 합니다.`);
   }
-  for (const g of ledger.guesses || []) { time(g.at, '짐작한 것'); bad(g.text, '짐작한 것에 문장이 없습니다.'); if (g.answer) said(g.answer.line, '짐작한 것'); }
+  const guesses = unique(ledger.guesses || [], 'id', '짐작한 것');
+  for (const g of ledger.guesses || []) {
+    time(g.at, '짐작한 것');
+    bad(g.id && g.text, '짐작한 것에 id 나 문장이 없습니다.');
+    if (g.ended) said(g.ended.line, '짐작한 것');
+    if (g.answer) { said(g.answer.line, '짐작한 것'); time(g.answer.at, '짐작한 것의 답'); bad(['맞다', '아니다'].includes(g.answer.choice), `짐작한 것 "${g.text}": 답은 맞다, 아니다 가운데 하나입니다.`); }
+  }
+  for (const s of ledger.shown || []) bad(guesses.has(s.id), `여쭌 짐작 "${s.text}"이(가) 답 기록 없이 사라졌습니다. guesses.jsonl 에 되돌리고 answer 를 적어 주세요.`);
+
+  const standing = ledger.project?.standing;
+  if (standing) bad(standing.text && !ledger.checks.some((c) => c.target === ledger.project.page && c.at > standing.at), '이 페이지를 확인한 기록이 더 생겼습니다. project.json 의 standing 을 고쳐 주세요.');
 
   for (const x of ledger.comparisons || []) {
     time(x.at, '원문과 견준 결과');
@@ -135,7 +155,7 @@ function check(ledger) {
       `뽑은 요청 ${m.asks}건, 어디에도 이어지지 않은 요청 ${m.unlinked.asks.length}건, 요청을 뽑지 않았거나 답이 없는 말 ${m.unlinked.messages.length}건`,
       '  (AI가 요청으로 알아본 것만 센 수입니다. 알아보지 못한 요청은 나오지 않습니다.)',
       `지금의 요구 ${m.requirements.length}건(${byType(m.requirements)}): ${pairs(m.counts)}`,
-      `이전 방향의 요구 ${m.previous.all.length}건: 새 요구에 합친 것 ${m.previous.joined.length}건, 합쳤으나 조건에 다 넣지 못한 것 ${m.previous.pending.length}건, AI가 뺀 것 ${m.previous.left.length}건`,
+      `이전 방향의 요구 ${m.previous.all.length}건: 새 요구에 합친 것 ${m.previous.joined.length}건, 합쳤으나 확인할 기준을 정하지 못한 것 ${m.previous.pending.length}건, 따로 남긴 것 ${m.previous.kept.length}건, 뺀 것 ${m.previous.left.length}건`,
       `결과물 ${ledger.results.length}건, 확인 기록 ${ledger.checks.length}건, 결정 ${ledger.decisions.length}건(답 없이 열린 것 ${m.decisions.length}건, 답 없이 AI가 진행한 것 ${m.proceeded.length}건), AI가 짐작한 것 ${m.guesses.length}가지`,
     );
   }

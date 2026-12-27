@@ -37,8 +37,8 @@ ${row('말씀하신 때', paragraphs([r.said]))}
 ${row('말씀에 없고 AI가 덧붙인 것', paragraphs(r.added))}
 ${row('알아 두실 것', paragraphs(r.notes))}
 ${row('바뀌기 전 문장', capped(r.older, named))}
-${row('합쳤으나 아직 통과 기준에 넣지 못한 것', capped(r.pending, esc))}
-${row('이 요구에 합친 이전 요구 (따로 세지 않음)', capped(r.joined, esc))}
+${row('합쳤으나 됐는지 확인할 기준을 아직 정하지 못한 것', capped(r.pending, esc))}
+${row('이 요구에 합친 이전 요구 (따로 세지 않음)', capped(r.joined, named))}
 </dl>`;
 }
 
@@ -63,10 +63,16 @@ function decisions(v) {
 <h3 class="big">${esc(first.question)}</h3>
 ${decisionBody(first)}
 ${others.map((d) => fold('req next', `<b>${esc(d.name)}</b>: ${esc(d.question)}<small>권하는 답 ${d.recommended.mark} ${esc(d.recommended.name)}</small>`, decisionBody(d))).join('')}
-<p class="quiet">${others.length ? '“모두 권하는 대로”도 됩니다. ' : ''}답하신 뒤 AI가 할 일: 그대로 하고 여기에 적어 알려 드립니다.</p></section>`;
+${others.length ? '<p class="quiet">“모두 권하는 대로”도 됩니다.</p>' : ''}</section>`;
 }
 
 const change = (c) => (c.items.length ? fold('line', esc(c.text), capped(c.items, named)) : `<p class="plain">${esc(c.text)}</p>`);
+
+// 답하신 것 가운데 아직 끝나지 않은 일. 무엇이 어디까지 됐는지가 닫힌 채로 보인다.
+const itemList = (items) => `<ul>${items.map((x) => `<li>${named({ ...x, title: x.path })}</li>`).join('')}</ul>`;
+const underway = (v) => (v.underway.length ? `<section><h2>정하신 대로 하고 있는 것</h2>
+${v.underway.map((d) => fold('line', esc(d.text), `${paragraphs(d.detail)}${d.list ? `<h4>${esc(d.list.title)}</h4>${itemList(d.list.items)}${d.list.note ? `<p class="quiet">${esc(d.list.note)}</p>` : ''}` : ''}`)).join('\n')}
+</section>` : '');
 
 function group(g) {
   const label = `${esc(g.name)}${g.gloss ? `<small>${esc(g.gloss)}</small>` : ''}`;
@@ -94,7 +100,7 @@ h2{font-size:1.0625rem;font-weight:700;margin:0 0 .25rem;line-height:1.5}
 h3{font-size:1rem;font-weight:700;margin:1.5rem 0 .25rem;color:var(--soft)}
 p{margin:.35rem 0}
 header p{margin:0;font-size:1rem}
-section{margin-top:1.45rem}
+section{margin-top:1.3rem}
 .decide,section:first-of-type{margin-top:1.25rem}
 .kicker{color:var(--ask);font-size:1rem;margin:0 0 .15rem}
 h4{font-size:1rem;margin:.75rem 0 0;color:var(--soft)}
@@ -138,10 +144,15 @@ footer{margin-top:1.5rem}
 `;
 
 function guesses(v) {
-  const { top, rest } = v.guesses;
-  if (!top.length) return '';
+  const { top, no } = v.guesses;
+  if (!top.length) return no.length ? `<section><h2>아니라고 하신 것</h2>${no.map((t) => `<p class="plain">${esc(t)}</p>`).join('')}</section>` : '';
   return `<section><h2>AI가 이렇게 이해했습니다. 맞습니까?</h2>
-${top.map((g) => (g.items.length ? fold('line guess', `${g.letter}. ${esc(g.text)}`, plainList(g.items)) : `<p class="plain">${g.letter}. ${esc(g.text)}</p>`)).join('\n')}
+${top.map((g) => {
+    const label = `${g.letter}. ${esc(g.text)}${g.about ? `<small>${esc(g.about)}</small>` : ''}`;
+    if (g.groups.length) return fold('line guess', label, g.groups.map((x) => `<h4>${esc(x.name)}</h4><p class="quiet">여기에 합친 이전 요구 ${x.items.length}건</p>${itemList(x.items)}`).join(''));
+    return g.items.length ? fold('line guess', label, plainList(g.items)) : `<p class="plain">${label}</p>`;
+  }).join('\n')}
+${no.map((t) => `<p class="plain">${esc(t)}</p>`).join('')}
 <p class="quiet">“가는 맞다, 나는 아니다”처럼 답해 주세요.</p>
 </section>`;
 }
@@ -149,13 +160,14 @@ ${top.map((g) => (g.items.length ? fold('line guess', `${g.letter}. ${esc(g.text
 // 답하지 않으셔도 되는 것은 한 줄로 모은다. 무엇이 몇 건 들었는지는 닫힌 채로도 보인다.
 function more(v) {
   const prev = v.previous;
-  const names = [v.wide && `${v.wide.from} 일어난 일`, v.guesses.rest.length && `AI가 짐작한 것 ${v.guesses.rest.length}가지`, v.proceeded.length && `답 없이 진행한 결정 ${v.proceeded.length}건`, v.cancelled.length && `거두신 요구 ${v.cancelled.length}건`, prev && `이전 제품의 요구 ${prev.total}건`].filter(Boolean);
+  const names = [v.wide && `${v.wide.from} 일어난 일`, v.guesses.rest.length && `AI가 짐작한 것 ${v.guesses.rest.length}가지`, v.guesses.yes.length && `맞다고 하신 것 ${v.guesses.yes.length}가지`, v.proceeded.length && `답 없이 진행한 결정 ${v.proceeded.length}건`, v.cancelled.length && `거두신 요구 ${v.cancelled.length}건`, prev && `이전 제품의 요구 ${prev.total}건(위의 지금 요구와 다름)`].filter(Boolean);
   if (!names.length) return '';
   return fold('line group', `그 밖의 기록 (답하지 않으셔도 됩니다)<small>${esc(names.join(', '))}</small>`, `${v.wide ? `<h3>${esc(v.wide.from)} 마지막 말씀까지 일어난 일</h3>${v.wide.changes.map(change).join('')}` : ''}
 ${v.guesses.rest.length ? tail('AI가 짐작한 것', '', `${v.guesses.rest.length}가지`, plainList(v.guesses.rest, '가지')) : ''}
+${v.guesses.yes.length ? tail('맞다고 하신 것', '', `${v.guesses.yes.length}가지`, plainList(v.guesses.yes, '가지')) : ''}
 ${v.proceeded.length ? tail('답을 받지 못한 채 AI가 진행한 결정', '', `${v.proceeded.length}건`, plainList(v.proceeded)) : ''}
 ${v.cancelled.length ? tail('거두신 요구', '', `${v.cancelled.length}건`, plainList(v.cancelled)) : ''}
-${prev ? tail('이전 제품의 요구', `지금의 ${v.total}건과 따로 셈. 이전 제품에서 받은 확인은 지금 건수에 넣지 않았습니다`, `${prev.total}건`, `<h3>AI가 새 요구에 합친 것 ${prev.joined.length}건</h3>${prev.joined.length ? plainList(prev.joined) : ''}${prev.pendingCount ? `<h3>합쳤으나 아직 통과 기준에 다 넣지 못한 것 ${prev.pendingCount}건</h3>${plainList(prev.pending)}` : ''}${prev.left.length ? `<h3>AI가 빼기로 판단한 것 ${prev.left.length}건</h3>${prev.leftAsked ? '<p>목록은 맨 위 ‘정할 것’에 있습니다.</p>' : plainList(prev.left)}` : ''}`) : ''}`);
+${prev ? tail('이전 제품의 요구', `지금의 ${v.total}건과 따로 셈. 이전 제품에서 받은 확인은 지금 건수에 넣지 않았습니다`, `${prev.total}건`, `<h3>AI가 새 요구에 합친 것 ${prev.joined.length}건</h3>${prev.joined.length ? plainList(prev.joined) : ''}${prev.pendingCount ? `<h3>합쳤으나 됐는지 확인할 기준을 아직 정하지 못한 것 ${prev.pendingCount}건</h3>${plainList(prev.pending)}` : ''}${prev.kept.length ? `<h3>지금의 요구로 따로 남긴 것 ${prev.kept.length}건</h3>${plainList(prev.kept)}` : ''}${prev.left.length ? `<h3>AI가 빼기로 판단한 것 ${prev.left.length}건</h3>${prev.leftAsked ? '<p>목록은 맨 위 ‘정할 것’에 있습니다.</p>' : plainList(prev.left)}` : ''}`) : ''}`);
 }
 
 function render(v) {
@@ -170,12 +182,14 @@ function render(v) {
 </head>
 <body>
 <main>
-<header><h1>${esc(v.project)}: ${esc(v.page)}</h1><p>${esc(v.asOf)}까지의 기록을 AI가 정리했습니다. 맞는지 아직 직접 확인하지 않으셨습니다.</p></header>
+<header><h1>${esc(v.project)}: ${esc(v.page)}</h1><p>${esc(v.asOf)}까지의 기록을 AI가 정리했고, 아직 확인을 받지 않은 내용입니다.${v.standing ? ` ${esc(v.standing)}` : ''}</p></header>
 
 ${decisions(v)}
 
+${underway(v)}
+
 ${v.since ? `<section><h2>마지막으로 말씀하신 뒤 일어난 일</h2>
-<p class="quiet">${esc(v.since)}부터</p>
+<p class="quiet">${esc(v.since)}</p>
 ${v.changes.map(change).join('\n')}
 ${v.risk ? `<p class="plain">${esc(v.risk)}</p>` : ''}
 </section>` : ''}
@@ -183,13 +197,14 @@ ${v.risk ? `<p class="plain">${esc(v.risk)}</p>` : ''}
 <section><h2>지금 유효한 요구 ${v.total}건</h2>
 <p class="quiet">${esc(v.comparison)}</p>
 ${v.groups.map(group).join('\n')}
+${v.refused.length ? tail('직접 ‘아니다’라고 하신 것', '이전 제품을 보고 하신 말씀', `${v.refused.length}건`, `<p class="quiet">AI가 말씀을 ‘아니다’로 읽은 것입니다. 잘못 읽었으면 말씀해 주세요.</p><div class="texts">${itemList(v.refused)}</div>`) : ''}
 ${v.nobody.length ? `<p class="quiet">${esc(v.nobody.join(' '))}</p>` : ''}
 </section>
 
 ${guesses(v)}
 
 <footer>
-${v.missed ? tail('어디에도 이어지지 않은 요청', 'AI가 요청인 줄 몰랐던 말씀은 이 수에 없습니다', `${v.missed}건`, plainList(v.missedItems)) : ''}
+${v.missed ? tail('어디에도 이어지지 않은 요청', '', `${v.missed}건`, `<p class="quiet">AI가 요청인 줄 몰랐던 말씀은 이 수에 없습니다.</p>${plainList(v.missedItems)}`) : ''}
 ${more(v)}
 </footer>
 </main>

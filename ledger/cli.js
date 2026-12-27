@@ -33,12 +33,14 @@ function parseUntil(value) {
 }
 
 function build(ledger, until, out) {
-  const view = buildView(compute(ledger, { until }), ledger);
+  const model = compute(ledger, { until });
+  const view = buildView(model, ledger);
   const text = briefing(view);
   if (text.length > 5) throw new Error('짧은 보고가 다섯 문장을 넘습니다.');
   fs.mkdirSync(out, { recursive: true });
   fs.writeFileSync(path.join(out, 'index.html'), render(view));
   fs.writeFileSync(path.join(out, 'briefing.txt'), text.join(' ') + '\n');
+  if (!until) store.rememberShown(model.guesses, model.asOf);
   console.log(text.join(' '));
   console.log(`\n${path.join(out, 'index.html')}\n${path.join(out, 'briefing.txt')}`);
 }

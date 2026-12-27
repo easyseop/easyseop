@@ -145,18 +145,18 @@ test('조건을 더하신 것을 뜻이 바뀌었다고 하지 않는다', () =>
   assert.match(html(make('바꿈')), /통과한 뒤 요구의 뜻이 바뀜/);
 });
 
-test('확인 뒤에 같은 파일이 바뀐 횟수를 센다. 글과 시험, 다른 파일은 세지 않는다', () => {
+test('확인 뒤에 같은 파일이 바뀐 횟수를 센다. 다른 파일은 세지 않는다', () => {
   const commit = (day, ...files) => ({ commit: `c${day}`, at: t(day), files });
-  const ledger = base({ results: [result(2)], checks: [checked(2, '통과')], commits: [commit(2, 'app.js', 'README.md'), commit(3, 'app.js'), commit(4, 'README.md'), commit(5, 'other.js'), commit(6, 'app.js')] });
+  const ledger = base({ results: [result(2)], checks: [checked(2, '통과')], commits: [commit(2, 'app.js', 'README.md'), commit(3, 'app.js'), commit(4, 'NOTE.md'), commit(5, 'other.js'), commit(6, 'app.js')] });
   assert.equal(one(ledger).state, '확인됨');
   assert.equal(one(ledger).fileChanges, 2);
   assert.equal(one(ledger, { until: t(4) }).fileChanges, 1);
-  assert.match(html(ledger), /지금 상태로 확인된 것<\/span><b>0건/);
+  assert.match(html(ledger), /마지막으로 고친 뒤 다른 AI가 확인해 통과한 것<\/span><b>0건/);
   assert.match(html(ledger), /틀렸다는 뜻은 아님/);
 });
 
 test('통과가 무엇을 보지 않았는지 보인다. 적혀 있지 않으면 모른다고 한다', () => {
-  assert.match(html(base({ results: [result(2)], checks: [checked(2, '통과')] })), /1건은 확인 기록에 무엇을 보지 않았는지 적혀 있지 않습니다/);
+  assert.match(html(base({ results: [result(2)], checks: [checked(2, '통과')] })), /1건은 확인한 AI가 무엇을 보지 않았는지를 이 기록에 옮겨 적지 않았습니다/);
   assert.match(html(base({ results: [result(2)], checks: [checked(2, '통과', { covers: [{ req: 'a', v: 1, not_seen: ['실제 휴대폰'] }] })] })), /실제 휴대폰\./);
   const ledger = sound({ results: [result(12)], checks: [checked(12, '통과')] });
   ledger.project.marks = [{ line: 2, at: t(10), text: '다시 만들라고 하신 뒤' }];
@@ -207,10 +207,10 @@ test('직접 "아니다"라고 하신 것은 AI의 통과로 풀리지 않고, �
   assert.deepEqual(one(ledger).checkedBy, ['다른 AI', '소유자']);
 });
 
-test('기능만 통과했으면 화면은 확인하지 않았다고 말한다', () => {
+test('화면 확인이 없으면 모양은 따로 보지 않았다고 말한다', () => {
   const ledger = base({ results: [result(2)], checks: [checked(2, '통과')] });
   assert.equal(one(ledger).screenUnseen, true);
-  assert.match(html(ledger), /화면은 확인하지 않음/);
+  assert.match(html(ledger), /모양은 따로 보지 않음/);
   ledger.checks.push(checked(2, '통과', { aspect: '화면' }));
   assert.equal(one(ledger).screenUnseen, false);
 });
@@ -300,7 +300,7 @@ test('다시 시작하면 이전 방향으로 묶이고, 이어 간 것과 더 �
   assert.deepEqual([m.previous.joined.length, m.previous.pending.length, m.previous.left.length], [1, 0, 1]);
   ledger.requirements[2].pending = [{ id: 'a', what: '빠진 조건' }];
   assert.equal(compute(ledger).previous.pending.length, 1);
-  assert.match(html(ledger), /아직 통과 기준에 넣지 못한 것/);
+  assert.match(html(ledger), /됐는지 확인할 기준을 아직 정하지 못한 것/);
   assert.equal(compute(ledger, { until: t(9) }).requirements.length, 2);
   // 그때 아직 이전 것이 아니던 요구를 이어 온 것처럼 보이지 않는다
   ledger.requirements[2].versions[0].at = t(3);
@@ -393,20 +393,78 @@ test('원장 검사: 없는 판, 없는 변경본, 소유자의 말이 아닌 �
 });
 
 test('짧은 보고는 다섯 문장 이하이고 숫자가 페이지와 같다. 페이지에는 스크립트와 입력 칸이 없다', () => {
-  const ledger = base({ results: [result(2), result(11)], checks: [checked(2, '통과')], decisions: [choice('y', 3, { question: '<무엇>으로 할까요?', blocks: '멈춥니다.' })], guesses: [{ at: t(1), rank: 1, text: '이렇게 이해했습니다.' }] });
+  const ledger = base({ results: [result(2), result(11)], checks: [checked(2, '통과')], decisions: [choice('y', 3, { question: '<무엇>으로 할까요?', blocks: '멈춥니다.' })], guesses: [{ id: 'g', at: t(1), rank: 1, text: '이렇게 이해했습니다.' }] });
   const view = buildView(compute(ledger), ledger);
   const text = briefing(view).join(' ');
   const page = render(view);
   assert.ok((text.match(/(니다|세요)\. ?/g) || []).length <= 5);
   assert.match(text, /정하실 것은 1건입니다/);
-  assert.match(text, /“<무엇>으로 할까요\?”\(권하는 답 1번\)/);
-  assert.match(text, /AI가 정리했고, 맞는지 아직 직접 확인하지 않으셨습니다/);
+  assert.match(text, /“<무엇>으로 할까요\?”, 권하는 답은 1번 ‘한다’/);
+  assert.match(text, /AI가 정리했고, 아직 확인을 받지 않은 내용입니다/);
   assert.match(page, /정할 것 1건/);
-  assert.match(text, /요구 1건 가운데 지금 상태로 확인된 것은 0건, 다시 확인해야 할 것은 1건/);
+  assert.match(text, /요구 1건 가운데 마지막으로 고친 뒤 다른 AI가 확인해 통과한 것 0건, 통과한 뒤 바뀌어 다시 확인할 것 1건/);
   assert.match(page, /지금 유효한 요구 1건/);
   assert.doesNotMatch(page, /<script|<input|<textarea|https?:|소유자|본인/);
   assert.match(page, /&lt;무엇&gt;/);
   assert.doesNotMatch(page.replace(/title="[^"]*"/g, ''), /c11/, '변경 번호는 글로 보이지 않는다');
+});
+
+test('문서도 통과한 뒤 바뀌면 지금 확인된 것으로 세지 않는다', () => {
+  const commit = (day) => ({ commit: `c${day}`, at: t(day), files: ['설계.md'] });
+  const ledger = base({ results: [result(2, ['a'], { kind: '문서' })], checks: [checked(2, '통과', { aspect: '내용' })], commits: [commit(2)] });
+  assert.equal(buildView(compute(ledger), ledger).groups.find((g) => g.key === 'now').items.length, 1);
+  ledger.commits.push(commit(5));
+  assert.equal(one(ledger).fileChanges, 1);
+  assert.equal(buildView(compute(ledger), ledger).groups.find((g) => g.key === 'now').items.length, 0);
+});
+
+test('짐작에 주신 답은 "아니다"도 남고, 답 없이 사라진 짐작은 검사가 알려 준다', () => {
+  const guess = { id: 'g', at: t(1), rank: 1, text: '이렇게 이해했습니다.' };
+  const shown = [{ id: 'g', at: t(2), text: guess.text }];
+  assert.equal(check(sound({ guesses: [guess], shown })).errors.length, 0);
+  assert.match(check(sound({ guesses: [], shown })).errors.join(), /답 기록 없이 사라졌습니다/);
+  const no = sound({ guesses: [{ ...guess, answer: { line: 2, at: t(10), choice: '아니다' } }], shown });
+  assert.equal(check(no).errors.length, 0);
+  assert.match(html(no), /아니라고 하심\(1월 10일\) → 아직 고치지 못했습니다/);
+  assert.match(html(no, { until: t(9) }), /가\. 이렇게 이해했습니다/, '답하시기 전에는 여쭌 채로 있다');
+  no.guesses[0].answer.fixed = '문장을 바꿨습니다.';
+  assert.match(html(no), /AI가 고친 것: 문장을 바꿨습니다/);
+  const yes = sound({ guesses: [{ ...guess, answer: { line: 2, at: t(10), choice: '맞다' } }], shown });
+  assert.match(html(yes), /맞다고 하신 것 1가지/);
+  assert.match(check(sound({ guesses: [{ ...guess, answer: { line: 2, at: t(10), choice: '글쎄' } }] })).errors.join(), /맞다, 아니다/);
+});
+
+test('새로 시작한 때는 직접 하신 말에서만 나오고, 그 전의 실패와 "아니다"는 계속 보인다', () => {
+  const own = checked(5, '실패', { who: '소유자', aspect: '화면', commit: undefined, commit_at: null, reason: '단추가 눌리지 않는다고 하셨습니다.', source: { line: 1 } });
+  const ledger = sound({ results: [result(2), result(3), result(12)], checks: [checked(2, '실패'), checked(3, '실패'), own] });
+  ledger.project.marks = [{ at: t(10), text: '다시' }];
+  assert.match(check(ledger).errors.join(), /줄\(line\)이 없습니다/);
+  ledger.project.marks[0].line = 1;
+  assert.match(check(ledger).errors.join(), /말씀과 다릅니다/);
+  ledger.project.marks[0].line = 2;
+  assert.equal(check(ledger).errors.length, 0);
+  assert.equal(one(ledger).state, '보고만 있음');
+  const page = html(ledger);
+  assert.match(page, /새로 시작하기 전 직접 보시고 아니라고 하심 · 두 차례 통과하지 못함/);
+  assert.match(page, /직접 ‘아니다’라고 하신 것/);
+  assert.match(page, /단추가 눌리지 않는다고 하셨습니다/);
+});
+
+test('"그 전까지"는 통과보다 앞선 것만 세고, 뒤에 직접 하신 "아니다"를 앞의 일로 적지 않는다', () => {
+  const own = checked(6, '실패', { who: '소유자', aspect: '화면', commit: undefined, commit_at: null });
+  const after = base({ results: [result(2)], checks: [checked(2, '통과', { aspect: '화면' }), own] });
+  assert.equal(one(after).failuresBeforePass, 0);
+  assert.doesNotMatch(html(after), /그 전까지/);
+  const mixed = base({ results: [result(2), result(3), result(4)], checks: [checked(2, '실패'), checked(3, '통과', { aspect: '화면' }), checked(4, '실패')] });
+  assert.equal(one(mixed).failuresBeforePass, 1);
+  assert.match(html(mixed), /통과했습니다\. 그 전까지 다른 AI의 확인에서 모두 한 차례 통과하지 못했습니다\. .*1월 4일/);
+});
+
+test('거듭 실패를 여쭌 뒤에는, 답하신 때보다 뒤에 또 통과하지 못했을 때만 다시 여쭌다', () => {
+  const ledger = base({ results: [result(2), result(3)], checks: [checked(2, '실패'), checked(3, '실패')], decisions: [choice('r', 4, { repeated: true, answer: { line: 2, at: t(10), text: '한다', choice: '한다' } })] });
+  assert.equal(compute(ledger).decisions.length, 0);
+  ledger.checks.push(checked(12, '실패'));
+  assert.equal(compute(ledger).decisions.length, 1);
 });
 
 test('시각은 한국 시각으로 적는다', () => {

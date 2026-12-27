@@ -32,13 +32,14 @@ node --test ledger/test/compute.test.js
 | --- | --- |
 | `messages.jsonl` | `line`, `at`, `kind`(요구, 변경, 결정, 질문, 진행 신호, 참고 자료), `outcome` |
 | `asks.jsonl` | 말에서 뽑은 요청 하나씩. `line`, `what`(짧은 요지), 이어진 곳 `reqs`, `decision`, `outcome` |
-| `requirements.jsonl` | `id`, `type`(제품, 문서, 방식), `versions`(문장, 통과 기준, 출처 줄, `change`, AI가 덧붙인 `ai_added`), `rule`, `broken`, `looked`(누가 언제 무엇에서 찾아봤는지), `deferred`, `cancelled`, `restored`, `previous`, `continues`, `pending`(합쳤으나 통과 기준에 넣지 못한 것), `short`, `reports`, `notes` |
+| `requirements.jsonl` | `id`, `type`(제품, 문서, 방식), `versions`(문장, 통과 기준, 출처 줄, `change`, AI가 덧붙인 `ai_added`), `rule`, `broken`, `looked`(누가 언제 무엇에서 찾아봤는지), `deferred`, `cancelled`, `restored`, `previous`, `continues`, `pending`(합쳤으나 확인할 기준을 정하지 못한 것), `kept`(지금 요구로 따로 남긴 이전 요구), `dropped`(뺀 까닭), `short`, `reports`, `notes` |
 | `results.jsonl` | `commit` 또는 `at`, `name`, `kind`(변경, 문서), `reqs`, `partial`(일부만 된 요구) |
-| `checks.jsonl` | `who`, `aspect`, `commit`, `verdict`, `covers`(요구와 판, 판정과 까닭, 보지 않은 것 `not_seen`), `source` |
-| `decisions.jsonl` | `name`(답하실 때 부를 이름), `question`, `options`(답과 결과), `recommended`, `why`, `rank`, `blocks`, `if_none`, `answer`(고른 답은 `choice`), `proceeded`(답 없이 AI가 한 일), `later`, `acted`, `previous` |
-| `guesses.jsonl` | AI가 짐작한 것. `rank`가 앞선 셋을 "맞습니까?"로 먼저 여쭌다 |
+| `checks.jsonl` | `who`, `aspect`, `commit`, `verdict`, `covers`(요구와 판, 판정과 까닭, 보지 않은 것 `not_seen`), `source`. 직접 하신 “아니다”에는 `now`(그 뒤 어떻게 됐는지) |
+| `decisions.jsonl` | `name`(답하실 때 부를 이름), `question`, `options`(답과 결과), `recommended`, `why`, `rank`, `blocks`, `if_none`, `answer`(고른 답은 `choice`), `proceeded`(답 없이 AI가 한 일), `later`, `acted`, `previous`, `status`(답하신 뒤 어디까지 했는지), `repeated`와 `settled_at`(거듭 실패를 여쭌 결정과 그 답이 다룬 때) |
+| `guesses.jsonl` | AI가 짐작한 것. `id`, `rank`(앞선 셋을 "맞습니까?"로 먼저 여쭌다), `answer`(`line`, `at`, `choice`는 맞다나 아니다, `fixed`는 고친 것) |
+| `shown.jsonl` | 여쭌 짐작의 목록. `build`가 적는다. 손으로 고치지 않는다 |
 | `comparisons.jsonl` | 만들지 않은 쪽이 원문과 견준 결과. `at`, `who`, `asks`(견준 요청), `missing`(빠진 수), `sentences`, `bent`(뜻이 달라진 수) |
-| `project.json` | 이름, `marks`(크게 새로 시작한 때), `local_only`(올리지 못한 것이 있을 때의 알림), `again`(고치는 방법을 바꿨을 때의 설명) |
+| `project.json` | 이름, `marks`(크게 새로 시작한 때. 그렇게 하신 말의 `line`이 있어야 한다), `local_only`와 `local_records`(코드나 기록이 한곳에만 있을 때의 알림), `standing`(이 페이지가 받은 확인의 결과) |
 
 ## 적을 때 지킬 것
 
@@ -46,9 +47,11 @@ node --test ledger/test/compute.test.js
 - 한 말에 요청이 여럿이면 `asks.jsonl`에 따로 적는다. 요구의 출처와 요청의 이어진 곳은 서로 맞아야 한다.
 - 말씀에 없는 조건을 AI가 더했으면 `ai_added`에 적는다. 정하신 것처럼 적지 않는다.
 - 앞 조건을 거두신 것이 아니면 새 요구로 적는다. 새 판의 `change`는 `더함` 아니면 `바꿈`이다. 문구만 고치면 그 판의 `wording`에 더한다.
-- 이전 요구를 새 요구에 합쳤으나 통과 기준에 넣지 못한 것은 `pending`에 적는다. 뺀 것은 이해 확인이 아니라 정할 것으로 여쭌다.
+- 이전 요구를 새 요구에 합쳤으나 확인할 기준을 정하지 못한 것은 `pending`에 적는다. 뺀 것은 이해 확인이 아니라 정할 것으로 여쭙고, 까닭은 원문을 다시 읽고 하나씩 적는다.
+- 결정의 까닭과 사실은 검사가 가려내지 못한다. 여쭙기 전에 원문과 견준다.
 - 확인 기록은 통과 기준을 실제로 본 것만 잇는다. 통과에는 보지 않은 것을 함께 적는다. 실패는 지우지 않는다.
-- 직접 확인하신 기록은 직접 하신 말에서만 나온다.
+- 직접 확인하신 기록은 직접 하신 말에서만 나온다. 화면을 보고 거부하신 말은 인상이 아니라 "아니다"로 적는다.
+- "맞습니까?"에 답하시면 `answer`에 적는다. 짐작을 지우면 검사가 멈춘다. 뜻을 바꾸면 새 `id`로 적는다.
 - 결과물이 나올 수 없는 지시는 `rule`로 적는다. 찾아보지 않았으면 `looked`를 비워 둔다.
 - 결정에는 이름, 결과가 적힌 선택지, 권하는 답, 까닭이 있어야 한다.
 - 고친 내용을 커밋한 뒤에는 그 결과물의 `at`을 `commit`으로 바꾼다. 바꾸지 않으면 검사가 멈추고 번호를 알려 준다.
@@ -57,11 +60,11 @@ node --test ledger/test/compute.test.js
 
 - 확인은 확인한 쪽과 방법(기능, 화면, 내용)마다 따로 보고, 판이 바뀌어도 이어서 본다. 실패는 같은 쪽이 같은 방법으로 다시 통과시켜야 풀린다. 직접 하신 "아니다"는 직접 푸셔야 풀린다.
 - 같은 쪽의 판정끼리는 더 새로운 변경본의 것이 이긴다. 같은 변경본을 두고 판정이 갈리면 나중 것이 이기지 않고 "확인이 엇갈림"이다.
-- 통과한 뒤 결과물이 바뀌면 "지금 상태로 확인된 것"에 넣지 않는다. 이어 적지 않은 변경은 git에서 센다. 그 요구의 결과물이 건드린 파일이 확인 뒤 몇 차례 바뀌었는지이며(글과 시험은 뺀다), 파일 단위의 신호일 뿐 틀렸다는 증거가 아니다.
-- 통과한 요구에도 그 전에 통과하지 못한 횟수가 보인다.
+- 통과한 뒤 결과물이 바뀌면 "지금 상태로 확인된 것"에 넣지 않는다. 이어 적지 않은 변경은 git에서 센다. 그 요구의 결과물이 건드린 파일이 확인 뒤 몇 차례 바뀌었는지이며(글, 시험, 코드를 가리지 않는다), 파일 단위의 신호일 뿐 틀렸다는 증거가 아니다.
+- 통과한 요구에도 그 전에 통과하지 못한 횟수가 보인다. 통과보다 앞선 것만 센다.
 - 늘 지킬 규칙은 어긴 기록 있음, 찾아봤으나 찾지 못함, 확인하지 않음 가운데 하나다. 처음 값은 확인하지 않음이다. 규칙을 본 확인이 통과하지 못하면 어긴 기록이 된다.
-- 같은 방법으로 두 차례 잇달아 통과하지 못하면 고치는 방법을 바꿀지 여쭌다.
-- `marks`에 적은 때부터는 이전 결과물과 확인을 지금 요구의 근거로 세지 않는다. 거슬러 볼 때는 그때의 기준으로 센다. 다만 어긴 기록은 나중에 드러났어도 일어난 날에 보인다.
+- 두 차례 잇달아 통과하지 못하면 한 번 더 고칠지, 그대로 써 볼지, 멈출지 여쭌다. 답하신 뒤에는 새로 또 통과하지 못했을 때만 다시 여쭌다.
+- `marks`에 적은 때부터는 이전 결과물과 확인을 지금 요구의 근거로 세지 않는다. 거슬러 볼 때는 그때의 기준으로 센다. 다만 어긴 기록은 나중에 드러났어도 일어난 날에 보인다. 새로 시작하기 전의 실패 횟수와 직접 하신 "아니다"는 지금 상태에 넣지 않되 계속 보인다.
 - 요구의 수 아래에는 원문과 견준 가장 최근의 결과가 나온다. 견준 적이 없으면 그렇게 적는다.
 
 ## 만들지 않은 것
